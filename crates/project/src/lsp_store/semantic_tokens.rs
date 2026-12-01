@@ -1,6 +1,5 @@
 use std::{ops::Range, slice::ChunksExact, sync::Arc};
 
-use anyhow::Result;
 
 use clock::Global;
 use collections::{HashMap, HashSet};
@@ -8,7 +7,7 @@ use futures::{
     FutureExt as _,
     future::{Shared, join_all},
 };
-use gpui::{App, AppContext, AsyncApp, Context, Entity, ReadGlobal as _, SharedString, Task};
+use gpui::{App, AppContext, Context, Entity, ReadGlobal as _, SharedString, Task};
 use language::{Buffer, LanguageName, language_settings::all_language_settings};
 use lsp::LanguageServerId;
 use settings::{
@@ -17,12 +16,11 @@ use settings::{
 use smol::future::yield_now;
 
 use text::{Anchor, Bias, OffsetUtf16, PointUtf16, Unclipped};
-use util::ResultExt as _;
 
 use crate::{
     LanguageServerToQuery, LspStore, LspStoreEvent,
     lsp_command::{
-        LspCommand, SemanticTokensDelta, SemanticTokensEdit, SemanticTokensFull,
+        SemanticTokensDelta, SemanticTokensEdit, SemanticTokensFull,
         SemanticTokensResponse,
     },
     lsp_store::{
@@ -92,7 +90,7 @@ impl LspStore {
         cx: &mut Context<Self>,
     ) -> SemanticTokensTask {
         let version_queried_for = buffer.read(cx).version();
-        let capability_probe = SemanticTokensFull { for_server: None };
+        let capability_probe = SemanticTokensFull;
         let current_servers = self.language_server_ids_for_request(&buffer, &capability_probe, cx);
         let empty_current_servers_are_authoritative = self.as_local().is_some();
         let latest_lsp_data = self.latest_lsp_data(&buffer, cx);
@@ -287,7 +285,7 @@ impl LspStore {
         for_server: Option<LanguageServerId>,
         cx: &mut Context<Self>,
     ) -> Task<Option<HashMap<LanguageServerId, SemanticTokensResponse>>> {
-            let full_request = SemanticTokensFull { for_server: None };
+            let full_request = SemanticTokensFull;
             let token_tasks = self
                 .language_server_ids_for_request(buffer, &full_request, cx)
                 .into_iter()
@@ -314,9 +312,7 @@ impl LspStore {
                                 self.request_lsp(
                                     buffer.clone(),
                                     LanguageServerToQuery::Other(server_id),
-                                    SemanticTokensFull {
-                                        for_server: Some(server_id),
-                                    },
+                                    SemanticTokensFull,
                                     cx,
                                 )
                             }
@@ -324,9 +320,7 @@ impl LspStore {
                         None => self.request_lsp(
                             buffer.clone(),
                             LanguageServerToQuery::Other(server_id),
-                            SemanticTokensFull {
-                                for_server: Some(server_id),
-                            },
+                            SemanticTokensFull,
                             cx,
                         ),
                     };

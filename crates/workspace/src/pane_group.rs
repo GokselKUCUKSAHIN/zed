@@ -1,14 +1,12 @@
 use crate::{
     AppState, Pane, Workspace,
     WorkspaceSettings,
-    notifications::DetachAndPromptErr,
     pane_group::element::pane_axis,
     workspace_settings::{PaneSplitDirectionHorizontal, PaneSplitDirectionVertical},
 };
 use anyhow::Result;
-use collections::HashMap;
 use gpui::{
-    Along, AnyView, AnyWeakView, Axis, Bounds, Entity, Hsla, IntoElement, MouseButton, Pixels,
+    Along, AnyView, AnyWeakView, Axis, Bounds, Entity, Hsla, IntoElement, Pixels,
     Point, StyleRefinement, WeakEntity, Window,
 };
 use parking_lot::Mutex;

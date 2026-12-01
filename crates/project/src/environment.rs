@@ -21,7 +21,6 @@ pub struct ProjectEnvironment {
     environment_error_messages: VecDeque<String>,
     environment_error_messages_tx: mpsc::UnboundedSender<String>,
     worktree_store: WeakEntity<WorktreeStore>,
-    is_remote_project: bool,
     _tasks: Vec<Task<()>>,
 }
 
@@ -35,7 +34,6 @@ impl ProjectEnvironment {
     pub fn new(
         cli_environment: Option<HashMap<String, String>>,
         worktree_store: WeakEntity<WorktreeStore>,
-            is_remote_project: bool,
         cx: &mut Context<Self>,
     ) -> Self {
         let (tx, mut rx) = mpsc::unbounded();
@@ -54,7 +52,6 @@ impl ProjectEnvironment {
             environment_error_messages: Default::default(),
             environment_error_messages_tx: tx,
             worktree_store,
-            is_remote_project,
             _tasks: vec![task],
         }
     }

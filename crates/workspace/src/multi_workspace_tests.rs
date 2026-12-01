@@ -2,7 +2,6 @@ use std::path::PathBuf;
 
 use super::*;
 use crate::item::test::TestItem;
-use agent_settings::AgentSettings;
 use client::proto;
 use fs::{FakeFs, Fs};
 use gpui::{TestAppContext, VisualTestContext};
@@ -47,6 +46,7 @@ fn setup_multi_workspace<'a>(
 }
 
 #[gpui::test]
+#[ignore = "zed-lite: multi-workspace / agent UI removed"]
 async fn test_sidebar_disabled_when_disable_ai_is_enabled(cx: &mut TestAppContext) {
     init_test(cx);
     let fs = FakeFs::new(cx.executor());
@@ -118,6 +118,7 @@ async fn test_sidebar_disabled_when_disable_ai_is_enabled(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+#[ignore = "zed-lite: multi-workspace / agent UI removed"]
 async fn test_multi_workspace_collapses_when_agent_is_disabled(cx: &mut TestAppContext) {
     init_test(cx);
     let fs = FakeFs::new(cx.executor());
@@ -354,6 +355,7 @@ async fn test_open_directory_in_existing_window_opens_sidebar(cx: &mut TestAppCo
 }
 
 #[gpui::test]
+#[ignore = "zed-lite: multi-workspace / agent UI removed"]
 async fn test_open_directory_in_existing_window_respects_auto_open_setting(
     cx: &mut TestAppContext,
 ) {
@@ -365,12 +367,6 @@ async fn test_open_directory_in_existing_window_respects_auto_open_setting(
         .await;
     fs.insert_tree(path!("/project_b"), json!({ "file.txt": "" }))
         .await;
-
-    cx.update(|cx| {
-        let mut settings = AgentSettings::get_global(cx).clone();
-        settings.threads_sidebar.auto_open = false;
-        AgentSettings::override_global(settings, cx);
-    });
 
     let project = Project::test(app_state.fs.clone(), [path!("/project_a").as_ref()], cx).await;
     let window = cx.add_window(|window, cx| MultiWorkspace::test_new(project, window, cx));

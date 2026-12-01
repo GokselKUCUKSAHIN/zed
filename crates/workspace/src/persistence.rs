@@ -1,7 +1,6 @@
 pub mod model;
 
 use std::{
-    borrow::Cow,
     collections::BTreeMap,
     path::{Path, PathBuf},
     str::FromStr,
@@ -41,7 +40,6 @@ use uuid::Uuid;
 use crate::{
     WorkspaceId,
     path_list::{PathList, SerializedPathList},
-    persistence::model::RemoteConnectionKind,
 };
 
 use model::{
@@ -2174,7 +2172,7 @@ impl WorkspaceDb {
             .flat_map(|(host, abs_paths)| {
                 abs_paths
                     .into_iter()
-                    .map(move |abs_path| (Some(abs_path), host.clone()))
+                    .map(move |abs_path| (Some(abs_path), host))
             })
             .collect::<Vec<_>>();
         let mut first_worktree;

@@ -103,6 +103,7 @@ impl OpenRequest {
 
     pub fn parse(request: RawOpenRequest, _cx: &App) -> Result<Self> {
         let mut this = Self::default();
+        let _ = (&request.dev_container, request.wsl.as_deref());
 
         this.diff_paths = request.diff_paths;
         this.diff_all = request.diff_all;
@@ -145,12 +146,6 @@ impl OpenRequest {
         }
 
         Ok(this)
-    }
-
-    fn parse_file_path(&mut self, file: &str) {
-        if let Some(decoded) = urlencoding::decode(file).log_err() {
-            self.open_paths.push(decoded.into_owned())
-        }
     }
 
     fn parse_local_file_path(&mut self, file: &str) {

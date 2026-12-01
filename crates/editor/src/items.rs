@@ -1,6 +1,6 @@
 use crate::{
-    ActiveDebugLine, Anchor, Autoscroll, BufferSerialization, Capability, Editor, EditorEvent,
-    EditorSettings, ExcerptRange, FormatTarget, MultiBuffer, MultiBufferSnapshot, NavigationData,
+    Anchor, Autoscroll, BufferSerialization, Capability, Editor, EditorEvent,
+    EditorSettings, FormatTarget, MultiBuffer, MultiBufferSnapshot, NavigationData,
     ReportEditorEvent, SelectionEffects, ToPoint as _,
     display_map::HighlightKey,
     editor_settings::SeedQuerySetting,
@@ -11,20 +11,20 @@ use anyhow::{Context as _, Result, anyhow};
 use collections::{HashMap, HashSet};
 use file_icons::FileIcons;
 use fs::MTime;
-use futures::{channel::oneshot, future::try_join_all};
+use futures::channel::oneshot;
 use git::status::GitSummary;
 use gpui::{
     AnyElement, App, AsyncWindowContext, Context, Entity, EntityId, EventEmitter, Font,
-    IntoElement, ParentElement, Pixels, SharedString, Styled, Task, WeakEntity, Window, point,
+    IntoElement, ParentElement, Pixels, SharedString, Styled, Task, WeakEntity, Window,
 };
 use itertools::Itertools as _;
 use language::{
     Bias, Buffer, BufferRow, CharKind, CharScopeContext, HighlightedText, LocalFile, PLAIN_TEXT,
-    Point, SelectionGoal,
+    Point,
     language_settings::{FormatOnSave, LanguageSettings},
 };
 use lsp::DiagnosticSeverity;
-use multi_buffer::{BufferOffset, MultiBufferOffset, MultiBufferRow, PathKey};
+use multi_buffer::{BufferOffset, MultiBufferOffset, MultiBufferRow};
 use project::{
     File, Project, ProjectItem as _, ProjectPath,
     git_store::GitStore,
@@ -43,12 +43,11 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
-use text::{BufferId, BufferSnapshot, OffsetRangeExt, Selection, ToPoint as _};
+use text::{BufferSnapshot, OffsetRangeExt, ToPoint as _};
 use ui::{IconDecorationKind, prelude::*};
 use util::{
     ResultExt, TryFutureExt, debug_panic,
     paths::{PathExt, UrlExt as _},
-    rel_path::RelPath,
 };
 use workspace::item::{ItemSettings, SerializableItem, TabContentParams};
 use workspace::{
@@ -395,9 +394,9 @@ impl Item for Editor {
         }
         // Add meta data tracking # of auto saves
         if options.autosave {
-            self.report_editor_event(ReportEditorEvent::Saved { auto_saved: true }, None, cx);
+            self.report_editor_event(ReportEditorEvent::Saved, None, cx);
         } else {
-            self.report_editor_event(ReportEditorEvent::Saved { auto_saved: false }, None, cx);
+            self.report_editor_event(ReportEditorEvent::Saved, None, cx);
         }
 
         let buffers = self.buffer().read(cx).all_buffers();
@@ -473,7 +472,7 @@ impl Item for Editor {
 
         let file_extension = path.path.extension().map(|a| a.to_string());
         self.report_editor_event(
-            ReportEditorEvent::Saved { auto_saved: false },
+            ReportEditorEvent::Saved,
             file_extension,
             cx,
         );

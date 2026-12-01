@@ -9,7 +9,7 @@ use gpui::{
     App, AppContext as _, Context, Entity, EventEmitter, Subscription, Task, WeakEntity,
 };
 use language::{
-    Buffer, BufferEvent, Capability, DiskState, File as _, Language, LineEnding, Operation,
+    Buffer, BufferEvent, Capability, DiskState, File as _, Language, LineEnding,
     language_settings::{AllLanguageSettings, LineEndingSetting},
 };
 
@@ -39,9 +39,8 @@ struct LocalBufferStore {
     _subscription: Subscription,
 }
 
-enum OpenBuffer {
-    Complete { buffer: WeakEntity<Buffer> },
-    Operations(Vec<Operation>),
+struct OpenBuffer {
+    buffer: WeakEntity<Buffer>,
 }
 
 pub enum BufferStoreEvent {
@@ -612,7 +611,7 @@ impl BufferStore {
             worktree_id: file.worktree_id(cx),
         });
         let is_remote = buffer.replica_id().is_remote();
-        let open_buffer = OpenBuffer::Complete {
+        let open_buffer = OpenBuffer {
             buffer: buffer_entity.downgrade(),
         };
 
@@ -634,9 +633,7 @@ impl BufferStore {
                 _expect_path_to_exist = false;
             }
             hash_map::Entry::Occupied(mut entry) => {
-                if let OpenBuffer::Operations(operations) = entry.get_mut() {
-                    buffer_entity.update(cx, |b, cx| b.apply_ops(operations.drain(..), cx));
-                } else if entry.get().upgrade().is_some() {
+                if entry.get().upgrade().is_some() {
                     if is_remote {
                         return Ok(());
                     } else {
@@ -694,15 +691,6 @@ impl BufferStore {
     pub fn get_existing(&self, buffer_id: BufferId) -> Result<Entity<Buffer>> {
         self.get(buffer_id)
             .with_context(|| format!("unknown buffer id {buffer_id}"))
-    }
-
-    pub fn get_possibly_incomplete(&self, buffer_id: BufferId) -> Option<Entity<Buffer>> {
-        self.get(buffer_id)
-    }
-
-    pub fn discard_incomplete(&mut self) {
-        self.opened_buffers
-            .retain(|_, buffer| !matches!(buffer, OpenBuffer::Operations(_)));
     }
 
     fn buffer_changed_file(&mut self, buffer: Entity<Buffer>, cx: &mut App) -> Option<()> {
@@ -812,10 +800,7 @@ impl BufferStore {
 
 impl OpenBuffer {
     fn upgrade(&self) -> Option<Entity<Buffer>> {
-        match self {
-            OpenBuffer::Complete { buffer, .. } => buffer.upgrade(),
-            OpenBuffer::Operations(_) => None,
-        }
+        self.buffer.upgrade()
     }
 }
 

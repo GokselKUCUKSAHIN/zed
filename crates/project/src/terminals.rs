@@ -1,4 +1,4 @@
-use anyhow::{Context as _, Result};
+use anyhow::Result;
 use collections::HashMap;
 use gpui::{App, AppContext as _, Context, Entity, Task, WeakEntity};
 
@@ -14,11 +14,11 @@ use std::{
 };
 use task::{Shell, ShellBuilder, ShellKind, SpawnInTerminal};
 use terminal::{
-    Terminal, TerminalBuilder, TerminalMode, insert_zed_terminal_env,
+    Terminal, TerminalBuilder, TerminalMode,
     terminal_settings::TerminalSettings,
 };
 use util::{
-    command::new_std_command, get_default_system_shell, get_system_shell, maybe, rel_path::RelPath,
+    command::new_std_command, get_system_shell, maybe, rel_path::RelPath,
 };
 
 use crate::{Project, ProjectPath};
@@ -270,7 +270,7 @@ impl Project {
     fn create_terminal_shell_internal(
         &mut self,
         cwd: Option<PathBuf>,
-        force_local: bool,
+        _force_local: bool,
         cx: &mut Context<Self>,
     ) -> Task<Result<Entity<Terminal>>> {
         let path = cwd.map(|p| Arc::from(&*p));
@@ -313,7 +313,7 @@ impl Project {
 
         // Prepare a task for resolving the environment
         let env_task =
-            self.resolve_directory_environment(&env_shell, path.clone(), cx);
+            self.resolve_directory_environment(&env_shell, path, cx);
 
         let lang_registry = self.languages.clone();
         cx.spawn(async move |project, cx| {
@@ -474,7 +474,7 @@ impl Project {
             let mut env = env_task.await.unwrap_or_default();
             env.extend(settings.env);
 
-            project.update(cx, move |_, cx| {
+            project.update(cx, move |_, _cx| {
                 {
                     let mut command = new_std_command(command);
                     command.args(args);

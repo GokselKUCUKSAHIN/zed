@@ -2,7 +2,7 @@ mod ignore;
 mod worktree_settings;
 
 use ::ignore::gitignore::{Gitignore, GitignoreBuilder};
-use anyhow::{Context as _, Result, anyhow};
+use anyhow::{Context as _, Result};
 use clock::ReplicaId;
 use collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use encoding_rs::Encoding;
@@ -11,7 +11,6 @@ use file_content::{
 };
 use fs::{
     Fs, MTime, PathEvent, PathEventKind, RemoveOptions, TrashId, Watcher, copy_recursive,
-    read_dir_items,
 };
 use futures::{
     FutureExt as _, Stream, StreamExt,
@@ -38,11 +37,10 @@ pub use ignore::{IgnoreKind, IgnoreStack};
 use language::DiskState;
 
 use async_channel::{self, Sender};
-use parking_lot::Mutex;
 use paths::{local_settings_folder_name, local_vscode_folder_name};
 use postage::{
     barrier,
-    prelude::{Sink as _, Stream as _},
+    prelude::{Stream as _},
     watch,
 };
 pub use settings::WorktreeId;
@@ -53,7 +51,6 @@ use std::{
     borrow::Borrow as _,
     cmp::Ordering,
     collections::hash_map,
-    convert::TryFrom,
     ffi::OsStr,
     fmt,
     future::Future,
@@ -72,7 +69,7 @@ use sum_tree::{Bias, Dimensions, Edit, KeyedItem, SeekTarget, SumTree, Summary, 
 use text::{LineEnding, Rope};
 use util::{
     ResultExt, maybe,
-    paths::{PathMatcher, PathStyle, SanitizedPath, home_dir},
+    paths::{PathStyle, SanitizedPath, home_dir},
     rel_path::{RelPath, RelPathBuf},
 };
 pub use worktree_settings::WorktreeSettings;
@@ -538,12 +535,11 @@ impl Worktree {
 
             let settings = WorktreeSettings::get(settings_location, cx).clone();
             cx.observe_global::<SettingsStore>(move |this, cx| {
-                if let Self::Local(this) = this {
-                    let settings = WorktreeSettings::get(settings_location, cx).clone();
-                    if this.settings != settings {
-                        this.settings = settings;
-                        this.restart_background_scanners(cx);
-                    }
+                let Self::Local(this) = this;
+                let settings = WorktreeSettings::get(settings_location, cx).clone();
+                if this.settings != settings {
+                    this.settings = settings;
+                    this.restart_background_scanners(cx);
                 }
             })
             .detach();
@@ -598,19 +594,13 @@ impl Worktree {
     }
 
     pub fn as_local(&self) -> Option<&LocalWorktree> {
-        if let Worktree::Local(worktree) = self {
-            Some(worktree)
-        } else {
-            None
-        }
+        let Worktree::Local(worktree) = self;
+        Some(worktree)
     }
 
     pub fn as_local_mut(&mut self) -> Option<&mut LocalWorktree> {
-        if let Worktree::Local(worktree) = self {
-            Some(worktree)
-        } else {
-            None
-        }
+        let Worktree::Local(worktree) = self;
+        Some(worktree)
     }
 
     pub fn is_local(&self) -> bool {
@@ -1859,26 +1849,6 @@ impl Snapshot {
         self.entries_by_id.get(&entry_id, ()).is_some()
     }
 
-    fn delete_entry(&mut self, entry_id: ProjectEntryId) -> Option<Arc<RelPath>> {
-        let removed_entry = self.entries_by_id.remove(&entry_id, ())?;
-        self.entries_by_path = {
-            let mut cursor = self.entries_by_path.cursor::<TraversalProgress>(());
-            let mut new_entries_by_path =
-                cursor.slice(&TraversalTarget::path(&removed_entry.path), Bias::Left);
-            while let Some(entry) = cursor.item() {
-                if entry.path.starts_with(&removed_entry.path) {
-                    self.entries_by_id.remove(&entry.id, ());
-                    cursor.next();
-                } else {
-                    break;
-                }
-            }
-            new_entries_by_path.append(cursor.suffix(), ());
-            new_entries_by_path
-        };
-
-        Some(removed_entry.path)
-    }
 
     fn update_abs_path(&mut self, abs_path: Arc<SanitizedPath>, root_name: Arc<RelPath>) {
         self.abs_path = abs_path;

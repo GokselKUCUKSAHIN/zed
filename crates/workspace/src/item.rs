@@ -23,9 +23,7 @@ pub use settings::{
 use smallvec::SmallVec;
 use std::{
     any::{Any, TypeId},
-    cell::RefCell,
     path::Path,
-    rc::Rc,
     sync::Arc,
     time::Duration,
 };

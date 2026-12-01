@@ -5,11 +5,11 @@ pub mod wasm_host;
 #[cfg(test)]
 mod extension_store_test;
 
-use anyhow::{Context as _, Result, anyhow, bail};
+use anyhow::{Context as _, Result, bail};
 use async_compression::futures::bufread::GzipDecoder;
 use async_tar::Archive;
 use extension::{ExtensionMetadata, ExtensionProvides, GetExtensionsResponse};
-use collections::{BTreeMap, BTreeSet, FxHashSet, HashMap, HashSet, btree_map};
+use collections::{BTreeMap, BTreeSet, FxHashSet, HashSet, btree_map};
 pub use extension::ExtensionManifest;
 use extension::extension_builder::{CompileExtensionOptions, ExtensionBuilder};
 use extension::{
@@ -22,20 +22,20 @@ use futures::future::{Shared, join_all};
 use futures::{
     AsyncReadExt as _, Future, FutureExt as _, StreamExt as _,
     channel::{
-        mpsc::{UnboundedReceiver, UnboundedSender, unbounded},
+        mpsc::{UnboundedSender, unbounded},
         oneshot,
     },
     io::BufReader,
     select_biased,
 };
 use gpui::{
-    App, AppContext as _, AsyncApp, Context, Entity, EntityId, EventEmitter, Global, Subscription,
+    App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Global,
     Task, TaskExt, UpdateGlobal as _, WeakEntity, actions,
 };
 use http_client::{AsyncBody, HttpClient, HttpClientWithUrl};
 use language::{
     LanguageConfig, LanguageMatcher, LanguageName, LanguageQueries, LoadedLanguage, QueryFile,
-    QueryFileContents, QueryFiles, Rope,
+    QueryFileContents, QueryFiles,
 };
 use node_runtime::NodeRuntime;
 use project::ContextProviderWithTasks;
@@ -46,7 +46,6 @@ use settings::{SemanticTokenRules, Settings, SettingsStore};
 use std::ops::RangeInclusive;
 use std::str::FromStr;
 use std::sync::LazyLock;
-use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use std::{
     borrow::Cow,
     cmp::Ordering,
@@ -58,7 +57,6 @@ use task::TaskTemplates;
 use url::Url;
 use util::{
     PathExt, ResultExt,
-    paths::{PathStyle, RemotePathBuf},
 };
 use wasm_host::{
     WasmExtension, WasmHost,
@@ -72,29 +70,19 @@ pub use extension_settings::ExtensionSettings;
 
 pub const RELOAD_DEBOUNCE_DURATION: Duration = Duration::from_millis(200);
 const FS_WATCH_LATENCY: Duration = Duration::from_millis(100);
+#[cfg(test)]
 pub(crate) const REMOTE_SYNC_RETRY_DELAY: Duration = Duration::from_secs(1);
+#[cfg(test)]
 pub(crate) const MAX_REMOTE_SYNC_RETRY_DELAY: Duration = Duration::from_secs(60);
+#[cfg(test)]
 pub(crate) const MAX_REMOTE_SYNC_ATTEMPTS: usize = 10;
+#[cfg(test)]
 pub(crate) const REMOTE_SYNC_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 
+#[cfg(test)]
 pub(crate) fn remote_sync_retry_delay(attempts: usize) -> Duration {
     let exponential = REMOTE_SYNC_RETRY_DELAY * 2u32.saturating_pow(attempts.min(30) as u32);
     exponential.min(MAX_REMOTE_SYNC_RETRY_DELAY)
-}
-
-async fn with_remote_sync_timeout<T>(
-    cx: &AsyncApp,
-    timeout: Duration,
-    description: &str,
-    future: impl Future<Output = Result<T>>,
-) -> Result<T> {
-    let timer = cx.background_executor().timer(timeout).fuse();
-    let future = future.fuse();
-    futures::pin_mut!(timer, future);
-    select_biased! {
-        result = future => result,
-        _ = timer => anyhow::bail!("timed out after {timeout:?} while {description}"),
-    }
 }
 
 /// Extensions that should no longer be loaded or downloaded.
@@ -206,59 +194,6 @@ pub struct ExtensionIndex {
     #[serde(default)]
     pub icon_themes: BTreeMap<Arc<str>, ExtensionIndexIconThemeEntry>,
     pub languages: BTreeMap<LanguageName, ExtensionIndexLanguageEntry>,
-}
-
-impl ExtensionIndex {
-    fn extensions_to_sync_to_remote(&self) -> RemoteSyncExtensions {
-        let mut extensions = RemoteSyncExtensions::default();
-
-        for (id, entry) in &self.extensions {
-            if entry.manifest.remote_load().is_some() {
-                extensions.insert_extension_and_language_dependencies(self, id);
-            }
-        }
-
-        extensions
-    }
-}
-
-#[derive(Default)]
-struct RemoteSyncExtensions(HashMap<Arc<str>, ExtensionIndexEntry>);
-
-impl RemoteSyncExtensions {
-    fn insert_extension_and_language_dependencies(
-        &mut self,
-        index: &ExtensionIndex,
-        id: &Arc<str>,
-    ) {
-        if self.0.contains_key(id) {
-            return;
-        }
-
-        let Some(entry) = index.extensions.get(id) else {
-            return;
-        };
-
-        self.0.insert(id.clone(), entry.clone());
-
-        let Some(remote_load) = entry.manifest.remote_load() else {
-            return;
-        };
-
-        for language in remote_load.language_dependencies() {
-            if let Some(language_entry) = index.languages.get(&language) {
-                self.insert_extension_and_language_dependencies(index, &language_entry.extension);
-            }
-        }
-    }
-
-    fn into_entries(self) -> impl Iterator<Item = (Arc<str>, ExtensionIndexEntry)> {
-        self.0.into_iter()
-    }
-
-    fn contains(&self, id: &str) -> bool {
-        self.0.contains_key(id)
-    }
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Deserialize, Serialize)]
@@ -1304,16 +1239,7 @@ impl ExtensionStore {
             extensions_to_unload.len() - reload_count
         );
 
-        let old_remote_sync_extensions = old_index.extensions_to_sync_to_remote();
-        let new_remote_sync_extensions = new_index.extensions_to_sync_to_remote();
-        let remote_sync_changed = extensions_to_unload
-            .iter()
-            .any(|id| old_remote_sync_extensions.contains(id.as_ref()))
-            || extensions_to_load
-                .iter()
-                .any(|id| new_remote_sync_extensions.contains(id.as_ref()));
-
-        let extension_ids = extensions_to_load
+        let _extension_ids = extensions_to_load
             .iter()
             .filter_map(|id| {
                 Some((
@@ -1553,8 +1479,6 @@ impl ExtensionStore {
         self.extension_index = new_index;
         cx.notify();
         cx.emit(Event::ExtensionsUpdated);
-        if remote_sync_changed {
-        }
 
         cx.spawn(async move |this, cx| {
             let semantic_token_rules_to_add = cx
@@ -1915,86 +1839,6 @@ impl ExtensionStore {
 
         Ok(())
     }
-
-    fn prepare_remote_extension(
-        &mut self,
-        extension_id: Arc<str>,
-        is_dev: bool,
-        tmp_dir: PathBuf,
-        cx: &mut Context<Self>,
-    ) -> Task<Result<()>> {
-        let src_dir = self.extensions_dir().join(extension_id.as_ref());
-        let Some(loaded_extension) = self.extension_index.extensions.get(&extension_id).cloned()
-        else {
-            return Task::ready(Err(anyhow!("extension no longer installed")));
-        };
-        let fs = self.fs.clone();
-        cx.background_spawn(async move {
-            const EXTENSION_TOML: &str = "extension.toml";
-            const EXTENSION_WASM: &str = "extension.wasm";
-            const CONFIG_TOML: &str = LanguageConfig::FILE_NAME;
-
-            if is_dev {
-                let manifest_toml = toml::to_string(&loaded_extension.manifest)?;
-                fs.save(
-                    &tmp_dir.join(EXTENSION_TOML),
-                    &Rope::from(manifest_toml),
-                    language::LineEnding::Unix,
-                )
-                .await?;
-            } else {
-                fs.copy_file(
-                    &src_dir.join(EXTENSION_TOML),
-                    &tmp_dir.join(EXTENSION_TOML),
-                    fs::CopyOptions::default(),
-                )
-                .await?
-            }
-
-            if fs.is_file(&src_dir.join(EXTENSION_WASM)).await {
-                fs.copy_file(
-                    &src_dir.join(EXTENSION_WASM),
-                    &tmp_dir.join(EXTENSION_WASM),
-                    fs::CopyOptions::default(),
-                )
-                .await?
-            }
-
-            for language_path in loaded_extension.manifest.languages.iter() {
-                if fs
-                    .is_file(&src_dir.join(language_path).join(CONFIG_TOML))
-                    .await
-                {
-                    fs.create_dir(&tmp_dir.join(language_path)).await?;
-                    fs.copy_file(
-                        &src_dir.join(language_path).join(CONFIG_TOML),
-                        &tmp_dir.join(language_path).join(CONFIG_TOML),
-                        fs::CopyOptions::default(),
-                    )
-                    .await?
-                }
-            }
-
-            for (adapter_name, meta) in loaded_extension.manifest.debug_adapters.iter() {
-                let schema_path = extension::build_debug_adapter_schema_path(adapter_name, meta)?;
-
-                if fs.is_file(&src_dir.join(&schema_path)).await {
-                    if let Some(parent) = schema_path.parent() {
-                        fs.create_dir(&tmp_dir.join(parent)).await?
-                    }
-                    fs.copy_file(
-                        &src_dir.join(&schema_path),
-                        &tmp_dir.join(&schema_path),
-                        fs::CopyOptions::default(),
-                    )
-                    .await?
-                }
-            }
-
-            Ok(())
-        })
-    }
-
 }
 
 async fn load_plugin_language(

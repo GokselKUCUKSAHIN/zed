@@ -34,7 +34,7 @@ use self::inlay_hints::BufferInlayHints;
 use crate::{
     CodeAction, Completion, CompletionDisplayOptions, CompletionResponse, CompletionSource,
     CoreCompletion, Hover, InlayHint, InlayId, LocationLink, LspAction, LspPullDiagnostics,
-    ManifestProvidersStore, Project, ProjectItem, ProjectPath, ProjectTransaction,
+    ManifestProvidersStore, ProjectItem, ProjectPath, ProjectTransaction,
     PulledDiagnostics, ResolveState, Symbol,
     buffer_store::{BufferStore, BufferStoreEvent},
     environment::ProjectEnvironment,
@@ -42,7 +42,6 @@ use crate::{
     lsp_store::{
         self,
         folding_ranges::FoldingRangeData,
-        log_store::{GlobalLogStore, LanguageServerKind},
         semantic_tokens::{SemanticTokenConfig, SemanticTokensData},
     },
     manifest_tree::{
@@ -70,7 +69,7 @@ use futures::{
 use globset::{Glob, GlobBuilder, GlobMatcher, GlobSet, GlobSetBuilder};
 use gpui::{
     App, AppContext, AsyncApp, BackgroundExecutor, Context, Entity, EventEmitter, PromptLevel,
-    SharedString, Subscription, Task, TaskExt, WeakEntity,
+    SharedString, Subscription, Task, WeakEntity,
 };
 use http_client::HttpClient;
 use itertools::Itertools as _;
@@ -87,7 +86,6 @@ use language::{
         all_language_settings,
     },
     lsp_to_symbol_kind, modeline, point_to_lsp, range_from_lsp, range_to_lsp,
-    row_chunk::RowChunk,
 };
 use lsp::{
     AdapterServerCapabilities, CodeActionKind, CompletionContext, CompletionTriggerKind,
@@ -110,7 +108,6 @@ use settings::{Settings, SettingsLocation, SettingsStore};
 use sha2::{Digest, Sha256};
 use snippet::Snippet;
 use std::{
-    any::TypeId,
     borrow::Cow,
     cell::RefCell,
     cmp::{Ordering, Reverse},
@@ -172,14 +169,6 @@ const DOCUMENT_DIAGNOSTICS_RETRIGGER_LIMIT: usize = 3;
 const DOCUMENT_DIAGNOSTICS_RETRIGGER_DELAY: Duration = Duration::from_millis(100);
 const SERVER_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(10);
 static NEXT_PROMPT_REQUEST_ID: AtomicUsize = AtomicUsize::new(0);
-
-/// Refresh messages carry a monotonic id for backwards compatibility only: older peers
-/// use it to order refreshes, while current ones re-mark pending refreshes on arrival.
-/// The envelope's own message id cannot be used, as old peers compare the payload field.
-fn next_wire_refresh_request_id() -> u64 {
-    static NEXT_WIRE_REFRESH_REQUEST_ID: AtomicUsize = AtomicUsize::new(1);
-    NEXT_WIRE_REFRESH_REQUEST_ID.fetch_add(1, atomic::Ordering::Relaxed) as u64
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 pub enum ProgressToken {
@@ -3586,10 +3575,9 @@ impl LocalLspStore {
             }
 
             lsp_store.update(cx, |lsp_store, _| {
-                if let LspStoreMode::Local(mode) = &mut lsp_store.mode {
-                    mode.last_workspace_edits_by_language_server
-                        .remove(&language_server.server_id());
-                }
+                let LspStoreMode::Local(mode) = &mut lsp_store.mode;
+                mode.last_workspace_edits_by_language_server
+                    .remove(&language_server.server_id());
             })?;
 
             language_server
@@ -3606,14 +3594,13 @@ impl LocalLspStore {
                 .context("execute command")?;
 
             lsp_store.update(cx, |this, _| {
-                if let LspStoreMode::Local(mode) = &mut this.mode {
-                    project_transaction.0.extend(
-                        mode.last_workspace_edits_by_language_server
-                            .remove(&language_server.server_id())
-                            .unwrap_or_default()
-                            .0,
-                    )
-                }
+                let LspStoreMode::Local(mode) = &mut this.mode;
+                project_transaction.0.extend(
+                    mode.last_workspace_edits_by_language_server
+                        .remove(&language_server.server_id())
+                        .unwrap_or_default()
+                        .0,
+                )
             })?;
         }
         Ok(())
@@ -4464,11 +4451,6 @@ fn missing_servers_to_query<T>(
     }
 }
 
-/// The [`proto::LspQuery`] envelope can filter the query by at most one server.
-/// Evictions are per-server, so a missing set larger than one is rare: fall back to an
-/// unfiltered query then, which is correct as the extra results merely refresh the
-/// non-missing servers' cache entries.
-
 fn next_lsp_fetch_id() -> u64 {
     static NEXT_LSP_FETCH_ID: AtomicUsize = AtomicUsize::new(1);
     NEXT_LSP_FETCH_ID.fetch_add(1, atomic::Ordering::Relaxed) as u64
@@ -4792,17 +4774,13 @@ fn lsp_pull_cancelled_with_retrigger(error: &anyhow::Error) -> bool {
 
 impl LspStore {
     pub fn as_local(&self) -> Option<&LocalLspStore> {
-        match &self.mode {
-            LspStoreMode::Local(local_lsp_store) => Some(local_lsp_store),
-            _ => None,
-        }
+        let LspStoreMode::Local(local_lsp_store) = &self.mode;
+        Some(local_lsp_store)
     }
 
     pub fn as_local_mut(&mut self) -> Option<&mut LocalLspStore> {
-        match &mut self.mode {
-            LspStoreMode::Local(local_lsp_store) => Some(local_lsp_store),
-            _ => None,
-        }
+        let LspStoreMode::Local(local_lsp_store) = &mut self.mode;
+        Some(local_lsp_store)
     }
 
 
@@ -4949,7 +4927,6 @@ impl LspStore {
             BufferStoreEvent::BufferDropped(buffer_id) => {
                 self.cleanup_buffer_lsp_data(*buffer_id);
             }
-            _ => {}
         }
     }
 
@@ -5593,7 +5570,7 @@ impl LspStore {
         self.active_entry = active_entry;
     }
 
-    pub(crate) fn send_diagnostic_summaries(&self, worktree: &mut Worktree) {
+    pub(crate) fn send_diagnostic_summaries(&self, _worktree: &mut Worktree) {
     }
 
 
@@ -5906,36 +5883,6 @@ impl LspStore {
         })
     }
 
-    fn all_capable_for_proto_request<F>(
-        &self,
-        buffer: &Entity<Buffer>,
-        method: &str,
-        mut check: F,
-        cx: &App,
-    ) -> Vec<(lsp::LanguageServerId, lsp::LanguageServerName)>
-    where
-        F: FnMut(&lsp::LanguageServerName, AdapterServerCapabilities<'_>) -> bool,
-    {
-        self.relevant_server_ids_for_capability_check(buffer, cx)
-            .into_iter()
-            .filter_map(|server_id| {
-                Some((
-                    server_id,
-                    &self.language_server_statuses.get(&server_id)?.name,
-                ))
-            })
-            .filter(|(server_id, server_name)| {
-                self.remote_text_document_capability_matches(
-                    buffer,
-                    *server_id,
-                    method,
-                    |capabilities| check(server_name, capabilities),
-                    cx,
-                )
-            })
-            .map(|(server_id, server_name)| (server_id, server_name.clone()))
-            .collect()
-    }
 
     pub fn request_lsp<R>(
         &mut self,
@@ -6617,45 +6564,6 @@ impl LspStore {
         )
     }
 
-    fn apply_on_type_formatting(
-        &mut self,
-        buffer: Entity<Buffer>,
-        position: Anchor,
-        trigger: String,
-        cx: &mut Context<Self>,
-    ) -> Task<Result<Option<Transaction>>> {
-            let buffer_id = buffer.read(cx).remote_id();
-            let LspStoreMode::Local(local) = &mut self.mode;
-            local.buffers_being_formatted.insert(buffer_id);
-            cx.spawn(async move |this, cx| {
-                let _cleanup = defer({
-                    let this = this.clone();
-                    let mut cx = cx.clone();
-                    move || {
-                        this.update(&mut cx, |this, _| {
-                            if let Some(local) = this.as_local_mut() {
-                                local.buffers_being_formatted.remove(&buffer_id);
-                            }
-                        })
-                        .ok();
-                    }
-                });
-
-                buffer
-                    .update(cx, |buffer, _| {
-                        buffer.wait_for_edits(Some(position.timestamp()))
-                    })
-                    .await?;
-                let Some(on_type_formatting) = this.update(cx, |this, cx| {
-                    let position = position.to_point_utf16(buffer.read(cx));
-                    this.on_type_format(buffer, position, trigger, false, cx)
-                })?
-                else {
-                    return Ok(None);
-                };
-                on_type_formatting.await
-            })
-    }
 
     pub fn on_type_format<T: ToPointUtf16>(
         &mut self,
@@ -6997,7 +6905,7 @@ impl LspStore {
         context: CompletionContext,
         cx: &mut Context<Self>,
     ) -> Task<Result<Vec<CompletionResponse>>> {
-        let language_registry = self.languages.clone();
+        let _language_registry = self.languages.clone();
 
             let snapshot = buffer.read(cx).snapshot();
             let offset = position.to_offset(&snapshot);
@@ -7013,7 +6921,6 @@ impl LspStore {
             let request = GetCompletions {
                 position,
                 context: context.clone(),
-                server_id: None,
             };
             let requested_token = RequestedCompletionToken::new(position, &snapshot);
             let LspStoreMode::Local(local) = &self.mode;
@@ -7065,11 +6972,7 @@ impl LspStore {
                         let mut lsp_request = lsp_store.request_lsp(
                             buffer.clone(),
                             LanguageServerToQuery::Other(server_id),
-                            GetCompletions {
-                                position,
-                                context,
-                                server_id: Some(server_id),
-                            },
+                            GetCompletions { position, context },
                             cx,
                         ).fuse();
                         let new_task = cx.background_spawn(async move {
@@ -7152,7 +7055,7 @@ impl LspStore {
         completions: Rc<RefCell<Box<[Completion]>>>,
         cx: &mut Context<Self>,
     ) -> Task<Result<bool>> {
-        let buffer_id = buffer.read(cx).remote_id();
+        let _buffer_id = buffer.read(cx).remote_id();
         let buffer_snapshot = buffer.read(cx).snapshot();
         let resolvable_servers = completion_indices
             .iter()
@@ -8714,37 +8617,6 @@ impl LspStore {
 
 
 
-    fn try_register_remote_adapter_locally(
-        &self,
-        server_name: &LanguageServerName,
-        language_name: &LanguageName,
-    ) {
-        let already_registered = self
-            .languages
-            .lsp_adapters(language_name)
-            .iter()
-            .any(|adapter| adapter.name() == *server_name);
-
-        if already_registered {
-            return;
-        }
-
-        if let Some(adapter) = self.languages.load_available_lsp_adapter(server_name) {
-            log::info!(
-                "Registering LSP adapter '{}' for language '{}' on local client",
-                server_name.0,
-                language_name.0
-            );
-            self.languages
-                .register_lsp_adapter(language_name.clone(), adapter.adapter.clone());
-        } else {
-            log::warn!(
-                "LSP adapter '{}' for language '{}' not available locally",
-                server_name.0,
-                language_name.0
-            );
-        }
-    }
 
     #[cfg(feature = "test-support")]
     pub fn update_diagnostic_entries(
@@ -9685,7 +9557,7 @@ impl LspStore {
         cx: &mut Context<Self>,
     ) {
         if let Some(status) = self.language_server_statuses.get_mut(&language_server_id) {
-            status.pending_work.insert(token.clone(), progress.clone());
+            status.pending_work.insert(token, progress);
             cx.notify();
         }
         cx.emit(LspStoreEvent::LanguageServerUpdate {
@@ -9706,9 +9578,9 @@ impl LspStore {
     ) {
         let mut did_update = false;
         if let Some(status) = self.language_server_statuses.get_mut(&language_server_id) {
-            match status.pending_work.entry(token.clone()) {
+            match status.pending_work.entry(token) {
                 btree_map::Entry::Vacant(entry) => {
-                    entry.insert(progress.clone());
+                    entry.insert(progress);
                     did_update = true;
                 }
                 btree_map::Entry::Occupied(mut entry) => {
@@ -9782,20 +9654,6 @@ impl LspStore {
 
 
 
-    fn buffer_ids_to_buffers(
-        &mut self,
-        buffer_ids: impl Iterator<Item = u64>,
-        cx: &mut Context<Self>,
-    ) -> Vec<Entity<Buffer>> {
-        buffer_ids
-            .into_iter()
-            .flat_map(|buffer_id| {
-                self.buffer_store
-                    .read(cx)
-                    .get(BufferId::new(buffer_id).log_err()?)
-            })
-            .collect::<Vec<_>>()
-    }
 
 
     pub fn last_formatting_failure(&self) -> Option<&str> {
@@ -9936,12 +9794,7 @@ impl LspStore {
         server_id: LanguageServerId,
         cx: &mut Context<Self>,
     ) -> Task<()> {
-        let local = match &mut self.mode {
-            LspStoreMode::Local(local) => local,
-            _ => {
-                return Task::ready(());
-            }
-        };
+        let LspStoreMode::Local(local) = &mut self.mode;
 
         // Remove this server ID from all entries in the given worktree.
         local
@@ -10530,7 +10383,7 @@ impl LspStore {
             server_id,
             LanguageServerStatus {
                 name: language_server.name(),
-                language_name: Some(language_name.clone()),
+                language_name: Some(language_name),
                 server_version: language_server.version(),
                 server_readable_version: language_server.readable_version(),
                 pending_work: Default::default(),
@@ -10723,7 +10576,7 @@ impl LspStore {
         &mut self,
         server_id: LanguageServerId,
         token_to_cancel: Option<ProgressToken>,
-        cx: &mut Context<Self>,
+        _cx: &mut Context<Self>,
     ) {
         if let Some(local) = self.as_local() {
             let status = self.language_server_statuses.get(&server_id);

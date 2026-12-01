@@ -3846,8 +3846,8 @@ impl EditorElement {
         scroll_pixel_position: gpui::Point<ScrollPixelOffset>,
         line_layouts: &[LineWithInvisibles],
         cursor: DisplayPoint,
-        cursor_point: Point,
-        style: &EditorStyle,
+        _cursor_point: Point,
+        _style: &EditorStyle,
         window: &mut Window,
         cx: &mut App,
     ) -> Option<ContextMenuLayout> {
@@ -4352,7 +4352,7 @@ impl EditorElement {
             horizontal_offset: Pixels,
         }
 
-        let mut max_size = size(
+        let max_size = size(
             (120. * em_width) // Default size
                 .min(hitbox.size.width / 2.) // Shrink to half of the editor width
                 .max(MIN_POPOVER_CHARACTER_WIDTH * em_width), // Apply minimum width of 20 characters
@@ -4398,7 +4398,7 @@ impl EditorElement {
 
         let mut overall_height = Pixels::ZERO;
 
-        let mut measured_hover_popovers = hover_popovers
+        let measured_hover_popovers = hover_popovers
             .into_iter()
             .with_position()
             .map(|(position, mut hover_popover)| {
@@ -8826,7 +8826,7 @@ impl Element for EditorElement {
                         })
                         .unwrap_or_else(|| (Vec::new(), Vec::new(), HashMap::default()));
 
-                    let (selections, mut active_rows, newest_selection_head) = self
+                    let (selections, active_rows, newest_selection_head) = self
                         .layout_selections(
                             start_anchor,
                             end_anchor,

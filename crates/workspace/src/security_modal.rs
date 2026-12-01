@@ -77,7 +77,7 @@ impl ModalView for SecurityModal {
                     .map(|restricted_path| restricted_path.abs_path.clone())
                     .collect::<Vec<_>>();
                 WorkspaceDb::global(cx)
-                    .keep_worktrees_restricted(abs_paths, self.remote_host.clone());
+                    .keep_worktrees_restricted(abs_paths, self.remote_host);
                 DismissDecision::Dismiss(true)
             }
             Some(true) => {
@@ -504,7 +504,7 @@ impl SecurityModal {
                             RestrictedPath {
                                 abs_path,
                                 is_file: worktree.read(cx).is_single_file(),
-                                host: self.remote_host.clone(),
+                                host: self.remote_host,
                             },
                         ))
                     })

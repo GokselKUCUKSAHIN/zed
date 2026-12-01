@@ -8,7 +8,6 @@ use std::{
 
 use sysinfo::{Pid, ProcessRefreshKind, RefreshKind, System};
 
-use language::language_settings::{EditPredictionProvider, all_language_settings};
 
 use collections::HashSet;
 use editor::{Editor, EditorEvent};
@@ -1362,7 +1361,7 @@ impl Render for LspButton {
         }
 
         let state = self.server_state.read(cx);
-        let is_via_ssh = state
+        let _is_via_ssh = state
             .workspace
             .upgrade()
             .map(|workspace| workspace.read(cx).project().read(cx).is_via_remote_server())

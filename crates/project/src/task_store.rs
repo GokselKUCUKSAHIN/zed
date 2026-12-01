@@ -25,7 +25,6 @@ pub enum TaskStore {
 pub struct StoreState {
     mode: StoreMode,
     task_inventory: Entity<Inventory>,
-    buffer_store: WeakEntity<BufferStore>,
     worktree_store: Entity<WorktreeStore>,
     git_store: Entity<GitStore>,
     toolchain_store: Arc<dyn LanguageToolchainStore>,
@@ -47,7 +46,7 @@ pub enum TaskSettingsLocation<'a> {
 
 impl TaskStore {
     pub fn local(
-        buffer_store: WeakEntity<BufferStore>,
+        _buffer_store: WeakEntity<BufferStore>,
         worktree_store: Entity<WorktreeStore>,
         toolchain_store: Arc<dyn LanguageToolchainStore>,
         environment: Entity<ProjectEnvironment>,
@@ -57,7 +56,6 @@ impl TaskStore {
         Self::Functional(StoreState {
             mode: StoreMode::Local { environment },
             task_inventory: Inventory::new(cx),
-            buffer_store,
             git_store,
             toolchain_store,
             worktree_store,

@@ -6,9 +6,9 @@ use crate::{
 };
 use anyhow::{Context as _, Result, anyhow};
 use editor::{Addon, Editor, EditorEvent, HiddenDiffHunkRenderer, SplittableEditor};
-use git::{repository::DiffType, status::FileStatus};
+use git::status::FileStatus;
 use gpui::{
-    Action, App, AppContext as _, Entity, EventEmitter, FocusHandle, Focusable, Render,
+    App, AppContext as _, Entity, EventEmitter, FocusHandle, Focusable, Render,
     SharedString, Subscription, Task, WeakEntity,
 };
 use language::{BufferId, Capability};
@@ -19,7 +19,7 @@ use project::{
         diff_buffer_list::{self, DiffBase},
     },
 };
-use settings::{GitDiffBaseSetting, Settings};
+use settings::GitDiffBaseSetting;
 use std::{
     any::{Any, TypeId},
     sync::Arc,
@@ -32,7 +32,6 @@ use workspace::{
     notifications::NotifyTaskExt,
     searchable::SearchableItemHandle,
 };
-use zed_actions::agent::ReviewBranchDiff;
 
 /// The workspace item for a branch (merge-base) diff: "Changes since {branch}".
 /// It wraps a single [`DiffMultibuffer`] over [`DiffBase::Merge`] and delegates
@@ -576,7 +575,7 @@ impl Item for BranchDiff {
 }
 
 impl Render for BranchDiff {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .size_full()
             .child(self.diff.clone())
@@ -657,15 +656,6 @@ impl BranchDiffToolbar {
         self.branch_diff.as_ref()?.upgrade()
     }
 
-    fn dispatch_action(&self, action: &dyn Action, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(branch_diff) = self.branch_diff(cx) {
-            branch_diff.focus_handle(cx).focus(window, cx);
-        }
-        let action = action.boxed_clone();
-        cx.defer(move |cx| {
-            cx.dispatch_action(action.as_ref());
-        })
-    }
 }
 
 impl EventEmitter<ToolbarItemEvent> for BranchDiffToolbar {}
@@ -701,8 +691,8 @@ impl Render for BranchDiffToolbar {
         let Some(branch_diff) = self.branch_diff(cx) else {
             return div();
         };
-        let focus_handle = branch_diff.focus_handle(cx);
-        let review_count = branch_diff
+        let _focus_handle = branch_diff.focus_handle(cx);
+        let _review_count = branch_diff
             .read(cx)
             .diff
             .read(cx)
@@ -741,7 +731,7 @@ impl Render for BranchDiffToolbar {
             .is_empty();
         let is_ai_enabled = false;
 
-        let show_review_button = !is_multibuffer_empty && is_ai_enabled;
+        let _show_review_button = !is_multibuffer_empty && is_ai_enabled;
 
         h_flex()
             .my_neg_1()

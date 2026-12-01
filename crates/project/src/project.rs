@@ -21,12 +21,11 @@ pub mod worktree_store;
 mod environment;
 use buffer_diff::BufferDiff;
 pub use environment::ProjectEnvironmentEvent;
-use git::repository::get_git_committer;
 use git_store::{Repository, RepositoryId};
 pub mod search_history;
 pub mod yarn;
 
-use itertools::{Either, Itertools};
+use itertools::Itertools;
 
 use crate::{
     bookmark_store::BookmarkStore,
@@ -65,7 +64,7 @@ use image_store::{ImageItemEvent, ImageStoreEvent};
 
 use ::git::{blame::Blame, status::FileStatus};
 use gpui::{
-    App, AppContext, AsyncApp, BorrowAppContext, Context, Entity, EventEmitter, Hsla, SharedString,
+    App, AppContext, AsyncApp, Context, Entity, EventEmitter, Hsla, SharedString,
     Task, TaskExt, WeakEntity, Window,
 };
 use language::{
@@ -74,9 +73,7 @@ use language::{
     ToolchainMetadata, ToolchainScope, Transaction, Unclipped, language_settings::InlayHintKind,
 };
 use lsp::{
-    CodeActionKind, CompletionContext, CompletionItemKind, DocumentHighlightKind, InsertTextMode,
-    LanguageServerBinary, LanguageServerId, LanguageServerName, LanguageServerSelector,
-    MessageActionItem,
+    CodeActionKind, CompletionContext, CompletionItemKind, DocumentHighlightKind, InsertTextMode, LanguageServerId, LanguageServerName, LanguageServerSelector,
 };
 pub use lsp_command::EditPredictionDefinition;
 use lsp_command::*;
@@ -88,28 +85,24 @@ pub use prettier_store::PrettierStore;
 use project_settings::{ProjectSettings, SettingsObserver, SettingsObserverEvent};
 use search::{SearchInputKind, SearchQuery, SearchResult};
 use search_history::SearchHistory;
-use settings::{InvalidSettingsError, RegisterSetting, Settings, SettingsLocation, SettingsStore};
+use settings::{InvalidSettingsError, RegisterSetting, Settings, SettingsLocation};
 use snippet::Snippet;
 pub use snippet_provider;
 use snippet_provider::SnippetProvider;
 use std::{
     borrow::Cow,
     collections::BTreeMap,
-    ffi::OsString,
     future::Future,
-    mem,
-    ops::{Not as _, Range},
+    ops::Range,
     path::{Path, PathBuf},
-    pin::pin,
-    str::{self, FromStr},
+    str,
     sync::Arc,
     time::Duration,
 };
 
 use task_store::TaskStore;
 use terminals::Terminals;
-use text::{Anchor, BufferId, Point, Rope};
-use toolchain_store::EmptyToolchainStore;
+use text::{Anchor, BufferId, Rope};
 use util::{
     ResultExt as _, canonical_float_bits, maybe,
     path_list::PathList,
@@ -206,7 +199,8 @@ pub struct Project {
     search_excluded_history: SearchHistory,
     snippets: Entity<SnippetProvider>,
     environment: Entity<ProjectEnvironment>,
-    settings_observer: Entity<SettingsObserver>,
+    // Keeps the observer alive; updates arrive via `on_settings_observer_event`.
+    _settings_observer: Entity<SettingsObserver>,
     toolchain_store: Option<Entity<ToolchainStore>>,
     agent_location: Option<AgentLocation>,
     last_worktree_paths: WorktreePaths,
@@ -1072,7 +1066,7 @@ impl Project {
             let weak_self = cx.weak_entity();
 
             let environment = cx.new(|cx| {
-                ProjectEnvironment::new(env, worktree_store.downgrade(), false, cx)
+                ProjectEnvironment::new(env, worktree_store.downgrade(), cx)
             });
             let manifest_tree = ManifestTree::new(worktree_store.clone(), cx);
             let toolchain_store = cx.new(|cx| {
@@ -1174,7 +1168,7 @@ impl Project {
                 snippets,
                 languages,
                 task_store,
-                settings_observer,
+                _settings_observer: settings_observer,
                 fs,
                 bookmark_store,
                 buffers_needing_diff: Default::default(),
@@ -2769,13 +2763,11 @@ impl Project {
         cx: &mut Context<Self>,
     ) -> Task<Result<Option<Vec<LocationLink>>>> {
         let position = position.to_point_utf16(buffer.read(cx));
-        let guard = self.retain_remotely_created_models(cx);
         let task = self.lsp_store.update(cx, |lsp_store, cx| {
             lsp_store.definitions(buffer, position, cx)
         });
         cx.background_spawn(async move {
             let result = task.await;
-            drop(guard);
             result
         })
     }
@@ -2800,13 +2792,11 @@ impl Project {
         cx: &mut Context<Self>,
     ) -> Task<Result<Option<Vec<LocationLink>>>> {
         let position = position.to_point_utf16(buffer.read(cx));
-        let guard = self.retain_remotely_created_models(cx);
         let task = self.lsp_store.update(cx, |lsp_store, cx| {
             lsp_store.declarations(buffer, position, cx)
         });
         cx.background_spawn(async move {
             let result = task.await;
-            drop(guard);
             result
         })
     }
@@ -2818,13 +2808,11 @@ impl Project {
         cx: &mut Context<Self>,
     ) -> Task<Result<Option<Vec<LocationLink>>>> {
         let position = position.to_point_utf16(buffer.read(cx));
-        let guard = self.retain_remotely_created_models(cx);
         let task = self.lsp_store.update(cx, |lsp_store, cx| {
             lsp_store.type_definitions(buffer, position, cx)
         });
         cx.background_spawn(async move {
             let result = task.await;
-            drop(guard);
             result
         })
     }
@@ -2836,13 +2824,11 @@ impl Project {
         cx: &mut Context<Self>,
     ) -> Task<Result<Option<Vec<LocationLink>>>> {
         let position = position.to_point_utf16(buffer.read(cx));
-        let guard = self.retain_remotely_created_models(cx);
         let task = self.lsp_store.update(cx, |lsp_store, cx| {
             lsp_store.implementations(buffer, position, cx)
         });
         cx.background_spawn(async move {
             let result = task.await;
-            drop(guard);
             result
         })
     }
@@ -2854,13 +2840,11 @@ impl Project {
         cx: &mut Context<Self>,
     ) -> Task<Result<Option<Vec<Location>>>> {
         let position = position.to_point_utf16(buffer.read(cx));
-        let guard = self.retain_remotely_created_models(cx);
         let task = self.lsp_store.update(cx, |lsp_store, cx| {
             lsp_store.references(buffer, position, cx)
         });
         cx.background_spawn(async move {
             let result = task.await;
-            drop(guard);
             result
         })
     }
@@ -2872,13 +2856,11 @@ impl Project {
         cx: &mut Context<Self>,
     ) -> Task<Result<Option<Vec<CallHierarchyItem>>>> {
         let position = position.to_point_utf16(buffer.read(cx));
-        let guard = self.retain_remotely_created_models(cx);
         let task = self.lsp_store.update(cx, |lsp_store, cx| {
             lsp_store.prepare_call_hierarchy(buffer, position, cx)
         });
         cx.background_spawn(async move {
             let result = task.await;
-            drop(guard);
             result
         })
     }
@@ -2888,13 +2870,11 @@ impl Project {
         item: CallHierarchyItem,
         cx: &mut Context<Self>,
     ) -> Task<Result<Option<Vec<IncomingCall>>>> {
-        let guard = self.retain_remotely_created_models(cx);
         let task = self
             .lsp_store
             .update(cx, |lsp_store, cx| lsp_store.incoming_calls(item, cx));
         cx.background_spawn(async move {
             let result = task.await;
-            drop(guard);
             result
         })
     }
@@ -2904,13 +2884,11 @@ impl Project {
         item: CallHierarchyItem,
         cx: &mut Context<Self>,
     ) -> Task<Result<Option<Vec<OutgoingCall>>>> {
-        let guard = self.retain_remotely_created_models(cx);
         let task = self
             .lsp_store
             .update(cx, |lsp_store, cx| lsp_store.outgoing_calls(item, cx));
         cx.background_spawn(async move {
             let result = task.await;
-            drop(guard);
             result
         })
     }
@@ -3147,13 +3125,11 @@ impl Project {
         <R::LspRequest as lsp::request::Request>::Result: Send,
         <R::LspRequest as lsp::request::Request>::Params: Send,
     {
-        let guard = self.retain_remotely_created_models(cx);
         let task = self.lsp_store.update(cx, |lsp_store, cx| {
             lsp_store.request_lsp(buffer_handle, server, request, cx)
         });
         cx.background_spawn(async move {
             let result = task.await;
-            drop(guard);
             result
         })
     }
@@ -3216,8 +3192,6 @@ impl Project {
     pub fn is_shared(&self) -> bool {
         false
     }
-
-    fn retain_remotely_created_models(&self, _cx: &App) {}
 
     /// Returns the resolved version of `path`, that was found in `buffer`, if it exists.
     pub fn resolve_path_in_buffer(
@@ -3517,12 +3491,6 @@ impl Project {
     pub fn remove_worktree(&mut self, id_to_remove: WorktreeId, cx: &mut Context<Self>) {
         self.worktree_store.update(cx, |worktree_store, cx| {
             worktree_store.remove_worktree(id_to_remove, cx);
-        });
-    }
-
-    fn add_worktree(&mut self, worktree: &Entity<Worktree>, cx: &mut Context<Self>) {
-        self.worktree_store.update(cx, |worktree_store, cx| {
-            worktree_store.add(worktree, cx);
         });
     }
 
@@ -4361,114 +4329,5 @@ impl Completion {
         }
         None
     }
-}
-
-fn hovered_debug_expression(
-    snapshot: &language::BufferSnapshot,
-    position: PointUtf16,
-) -> Option<(String, Range<Anchor>)> {
-    hovered_debug_variable_expression(snapshot, position)
-        .or_else(|| hovered_debug_member_expression(snapshot, position))
-        .or_else(|| hovered_debug_identifier_expression(snapshot, position))
-}
-
-fn hovered_debug_identifier_expression(
-    snapshot: &language::BufferSnapshot,
-    position: PointUtf16,
-) -> Option<(String, Range<Anchor>)> {
-    let offset = snapshot.point_utf16_to_offset(position);
-    let (range, _) = snapshot.surrounding_word(offset, None);
-    if range.is_empty() || !range.contains(&offset) {
-        return None;
-    }
-    let node = snapshot.syntax_ancestor(offset..offset)?;
-    if node.kind() != "identifier" || node.byte_range() != range {
-        return None;
-    }
-    let expression = snapshot.text_for_range(range.clone()).collect::<String>();
-    if !expression
-        .chars()
-        .next()
-        .is_some_and(|character| character.is_alphabetic() || character == '_')
-        || !expression
-            .chars()
-            .all(|character| character.is_alphanumeric() || character == '_')
-    {
-        return None;
-    }
-    Some((
-        expression,
-        snapshot.anchor_before(range.start)..snapshot.anchor_after(range.end),
-    ))
-}
-
-fn hovered_debug_variable_expression(
-    snapshot: &language::BufferSnapshot,
-    position: PointUtf16,
-) -> Option<(String, Range<Anchor>)> {
-    let offset = snapshot.point_utf16_to_offset(position);
-
-    snapshot
-        .debug_variables_query(offset..offset)
-        .filter_map(|(range, capture_kind)| {
-            (capture_kind == language::DebuggerTextObject::Variable
-                && range.start <= offset
-                && offset <= range.end)
-                .then(|| {
-                    let expression = snapshot.text_for_range(range.clone()).collect::<String>();
-                    let anchor_range =
-                        snapshot.anchor_before(range.start)..snapshot.anchor_after(range.end);
-                    (expression, anchor_range, range.end - range.start)
-                })
-        })
-        .min_by_key(|(_, _, len)| *len)
-        .map(|(expression, range, _)| (expression, range))
-}
-
-fn hovered_debug_member_expression(
-    snapshot: &language::BufferSnapshot,
-    position: PointUtf16,
-) -> Option<(String, Range<Anchor>)> {
-    let offset = snapshot.point_utf16_to_offset(position);
-    let mut node = snapshot.syntax_ancestor(offset..offset)?;
-    let mut best_match = None;
-
-    loop {
-        let byte_range = node.byte_range();
-        if byte_range.start > offset || offset > byte_range.end {
-            break;
-        }
-
-        let expression = snapshot
-            .text_for_range(byte_range.clone())
-            .collect::<String>();
-        if looks_like_debug_hover_member_expression(&expression) {
-            best_match = Some((
-                expression,
-                snapshot.anchor_before(byte_range.start)..snapshot.anchor_after(byte_range.end),
-            ));
-        }
-
-        let Some(parent) = node.parent() else {
-            break;
-        };
-        node = parent;
-    }
-
-    best_match
-}
-
-fn looks_like_debug_hover_member_expression(expression: &str) -> bool {
-    !expression.is_empty()
-        && expression.len() <= 128
-        && !expression.contains(char::is_whitespace)
-        && (expression.contains('.') || expression.contains('[') || expression.contains("->"))
-        && expression.chars().all(|char| {
-            char.is_alphanumeric()
-                || matches!(
-                    char,
-                    '_' | '.' | '[' | ']' | '(' | ')' | '"' | '\'' | '-' | '>'
-                )
-        })
 }
 

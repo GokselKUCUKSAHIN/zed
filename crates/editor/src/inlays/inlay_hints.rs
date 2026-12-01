@@ -29,7 +29,7 @@ use ui::{Context, Window};
 
 use super::{Inlay, InlayId};
 use crate::{
-    AcceptInlayHint, DisplayPoint, Editor, EditorSnapshot, ToggleInlayHints, ToggleInlineValues,
+    AcceptInlayHint, DisplayPoint, Editor, EditorSnapshot, ToggleInlayHints,
     debounce_value,
     display_map::{DisplayMap, DisplaySnapshot},
     hover_links::{InlayHighlight, TriggerPoint, show_link_definition},

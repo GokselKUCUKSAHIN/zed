@@ -2,7 +2,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::Context as _;
 use collections::{HashMap, HashSet};
 use fs::Fs;
 use futures::{
@@ -35,7 +34,7 @@ use util::{
 };
 use workspace::{
     ModalView, MultiWorkspace, MultiWorkspaceEvent, OpenMode, RemovalIntent, Workspace,
-    dock::DockPosition, notifications::DetachAndPromptErr,
+    dock::DockPosition,
 };
 
 use crate::notifications::show_error_toast;

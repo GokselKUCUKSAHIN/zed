@@ -631,7 +631,7 @@ impl TrustedWorktreesStore {
             .trusted_paths
             .iter()
             .filter_map(|(worktree_store, paths)| {
-                let host = self.worktree_stores.get(&worktree_store)?.host.clone();
+                let host = self.worktree_stores.get(&worktree_store)?.host;
                 let abs_paths = paths
                     .iter()
                     .flat_map(|path| match path {
@@ -670,7 +670,7 @@ impl TrustedWorktreesStore {
         self.worktree_stores.insert(
             weak_worktree_store.clone(),
             StoreData {
-                host: remote_host.clone(),
+                host: remote_host,
             },
         );
 

@@ -771,7 +771,6 @@ notify-types = { git = "https://github.com/zed-industries/notify", rev = "d842f1
 # https://github.com/timothee-haudebourg/khronos-egl/pull/37
 khronos-egl = { git = "https://github.com/zed-industries/khronos-egl", rev = "42214b36347b108fd9630ca6254b96dde59e04fe" }
 msvc_spectre_libs = { path = "tooling/patches/msvc_spectre_libs" }
-scratch = { path = "tooling/corgi/patches/scratch" }
 
 [profile.dev]
 split-debuginfo = "unpacked"

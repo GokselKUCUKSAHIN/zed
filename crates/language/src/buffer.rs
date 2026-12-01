@@ -24,7 +24,7 @@ use crate::{
     unified_diff_with_offsets,
 };
 
-use anyhow::{Context as _, Result};
+use anyhow::Result;
 use clock::Lamport;
 pub use clock::ReplicaId;
 use collections::{HashMap, HashSet};
@@ -393,8 +393,6 @@ pub trait File: Send + Sync + Any {
     ///
     /// This is needed for looking up project-specific settings.
     fn worktree_id(&self, cx: &App) -> WorktreeId;
-
-    /// Converts this file into a protobuf message.
 
     /// Return whether Zed considers this to be a private file.
     fn is_private(&self) -> bool;

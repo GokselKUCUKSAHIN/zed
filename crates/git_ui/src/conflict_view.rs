@@ -5,23 +5,18 @@ use editor::{
     display_map::{BlockContext, BlockPlacement, BlockProperties, BlockStyle, CustomBlockId},
 };
 use gpui::{
-    App, ClickEvent, Context, Empty, Entity, InteractiveElement as _, ParentElement as _,
+    App, Context, Empty, Entity, InteractiveElement as _, ParentElement as _,
     Subscription, Task, WeakEntity,
 };
 use language::{Anchor, Buffer, BufferId};
 use project::{
-    ConflictRegion, ConflictSet, ConflictSetUpdate, Project,
-    git_store::{GitStore, GitStoreEvent, RepositoryEvent},
+    ConflictRegion, ConflictSet, ConflictSetUpdate,
+    git_store::{GitStore, GitStoreEvent},
 };
-use settings::Settings;
 use std::{ops::Range, sync::Arc};
-use ui::{ButtonLike, Divider, Tooltip, prelude::*};
+use ui::prelude::*;
 use util::debug_panic;
 use workspace::{HideStatusItem, StatusItemView, Workspace, item::ItemHandle};
-use zed_actions::agent::{
-    ConflictContent, ResolveConflictedFilesWithAgent, ResolveConflictsWithAgent,
-};
-
 pub(crate) struct ConflictAddon {
     buffers: HashMap<BufferId, BufferConflicts>,
 }
@@ -336,8 +331,6 @@ fn render_conflict_buttons(
     editor: WeakEntity<Editor>,
     cx: &mut BlockContext,
 ) -> AnyElement {
-    let is_ai_enabled = false;
-
     h_flex()
         .id(cx.block_id)
         .h(cx.line_height)
@@ -402,83 +395,7 @@ fn render_conflict_buttons(
                     }
                 }),
         )
-        .when(is_ai_enabled, |this| {
-            this.child(Divider::vertical()).child(
-                Button::new("resolve-with-agent", "Resolve with Agent")
-                    .label_size(LabelSize::Small)
-                    .start_icon(
-                        Icon::new(IconName::ZedAssistant)
-                            .size(IconSize::Small)
-                            .color(Color::Muted),
-                    )
-                    .on_click({
-                        let conflict = conflict.clone();
-                        move |_, window, cx| {
-                            let content = editor
-                                .update(cx, |editor, cx| {
-                                    let multibuffer = editor.buffer().read(cx);
-                                    let buffer_id = conflict.ours.end.buffer_id;
-                                    let buffer = multibuffer.buffer(buffer_id)?;
-                                    let buffer_read = buffer.read(cx);
-                                    let snapshot = buffer_read.snapshot();
-                                    let conflict_text = snapshot
-                                        .text_for_range(conflict.range.clone())
-                                        .collect::<String>();
-                                    let file_path = buffer_read
-                                        .file()
-                                        .and_then(|file| file.as_local())
-                                        .map(|f| f.abs_path(cx).to_string_lossy().to_string())
-                                        .unwrap_or_default();
-                                    Some(ConflictContent {
-                                        file_path,
-                                        conflict_text,
-                                        ours_branch_name: conflict.ours_branch_name.to_string(),
-                                        theirs_branch_name: conflict.theirs_branch_name.to_string(),
-                                    })
-                                })
-                                .ok()
-                                .flatten();
-                            if let Some(content) = content {
-                                window.dispatch_action(
-                                    Box::new(ResolveConflictsWithAgent {
-                                        conflicts: vec![content],
-                                    }),
-                                    cx,
-                                );
-                            }
-                        }
-                    }),
-            )
-        })
         .into_any()
-}
-
-fn collect_conflicted_file_paths(project: &Project, cx: &App) -> Vec<String> {
-    let git_store = project.git_store().read(cx);
-    let mut paths = Vec::new();
-
-    for repo in git_store.repositories().values() {
-        let snapshot = repo.read(cx).snapshot();
-        for (repo_path, _) in snapshot.merge.merge_heads_by_conflicted_path.iter() {
-            let is_currently_conflicted = snapshot
-                .status_for_path(repo_path)
-                .is_some_and(|entry| entry.status.is_conflicted());
-            if !is_currently_conflicted {
-                continue;
-            }
-            if let Some(project_path) = repo.read(cx).repo_path_to_project_path(repo_path, cx) {
-                paths.push(
-                    project_path
-                        .path
-                        .as_std_path()
-                        .to_string_lossy()
-                        .to_string(),
-                );
-            }
-        }
-    }
-
-    paths
 }
 
 pub(crate) fn resolve_conflict(
@@ -528,10 +445,6 @@ pub(crate) fn resolve_conflict(
 }
 
 pub struct MergeConflictIndicator {
-    project: Entity<Project>,
-    conflicted_paths: Vec<String>,
-    last_shown_paths: HashSet<String>,
-    dismissed: bool,
     _subscription: Subscription,
 }
 
@@ -541,15 +454,7 @@ impl MergeConflictIndicator {
         let git_store = project.read(cx).git_store().clone();
 
         let subscription = cx.subscribe(&git_store, Self::on_git_store_event);
-
-        let conflicted_paths = collect_conflicted_file_paths(project.read(cx), cx);
-        let last_shown_paths: HashSet<String> = conflicted_paths.iter().cloned().collect();
-
         Self {
-            project,
-            conflicted_paths,
-            last_shown_paths,
-            dismissed: false,
             _subscription: subscription,
         }
     }

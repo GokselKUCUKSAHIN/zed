@@ -21,8 +21,7 @@ use crate::application_menu::{
 };
 
 use gpui::{
-    AnyElement, AnyView, App, Context, Entity, Focusable, InteractiveElement, IntoElement,
-    MouseButton, ParentElement, Render, Styled, Subscription, WeakEntity, Window, div,
+    AnyElement, AnyView, App, Context, Entity, Focusable, IntoElement, ParentElement, Render, Styled, Subscription, WeakEntity, Window, div,
 };
 use settings::{Settings as _, SettingsStore};
 use std::path::Path;
@@ -260,7 +259,6 @@ impl Render for TitleBar {
                                 )
                         })
                 })
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .into_any_element(),
         );
 

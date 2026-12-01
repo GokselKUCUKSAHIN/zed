@@ -14,7 +14,7 @@ use crate::{
     worktree_store::{DeltaClone, WorktreeStore, WorktreeStoreEvent},
 };
 use anyhow::{Context as _, Result, anyhow, bail};
-use askpass::{AskPassDelegate, EncryptedPassword, IKnowWhatIAmDoingAndIHaveReadTheDocs};
+use askpass::AskPassDelegate;
 use async_lock::Semaphore;
 use buffer_diff::{
     BufferDiff, DiffHunk, DiffHunkSecondaryStatus, DiffOperations, PendingHunk, PendingSense,
@@ -24,12 +24,12 @@ pub use conflict_set::{ConflictRegion, ConflictSet, ConflictSetSnapshot, Conflic
 use file_content::{decode_text, encode_text};
 use fs::{Fs, RemoveOptions};
 use futures::{
-    FutureExt, SinkExt, Stream, StreamExt,
+    FutureExt, StreamExt,
     channel::{
         mpsc,
         oneshot::{self, Canceled},
     },
-    future::{self, BoxFuture, Shared},
+    future::{self, Shared},
     stream::{self, FuturesOrdered, FuturesUnordered},
 };
 use git::{
@@ -40,32 +40,28 @@ use git::{
         Branch, BranchesScanResult, CommitData, CommitDetails, CommitFileStatus, CommitOptions,
         CreateWorktreeTarget, DiffStatType, DiffType, FetchOptions, FileHistoryChangedFileSets,
         GitCommitTemplate, GitRepository, InitialGraphCommitData, LogOrder, LogSource, PushOptions,
-        Remote, RemoteCommandOutput, RepoPath, ResetMode, SearchCommitArgs, UpstreamTrackingStatus,
+        Remote, RemoteCommandOutput, RepoPath, ResetMode, SearchCommitArgs,
         Worktree as GitWorktree, delete_branch_flag, is_binary_content,
     },
-    stash::{GitStash, StashEntry},
+    stash::GitStash,
     status::{
-        self, DiffStat, DiffTreeType, FileStatus, GitSummary, StatusCode, TrackedStatus, TreeDiff,
-        TreeDiffStatus, UnmergedStatus, UnmergedStatusCode,
+        self, DiffStat, DiffTreeType, FileStatus, GitSummary, TreeDiff,
     },
 };
 use gpui::{
     App, AppContext, AsyncApp, BackgroundExecutor, Context, Entity, EventEmitter, SharedString,
-    Subscription, Task, TaskExt, WeakEntity,
+    Subscription, Task, WeakEntity,
 };
 use language::{Anchor, Buffer, BufferEvent, Capability, Language, LanguageRegistry};
-use parking_lot::Mutex;
 use paths::{config_dir, home_dir};
 use pending_op::{PendingOp, PendingOpId, PendingOps, PendingOpsSummary};
 use postage::stream::Stream as _;
 
 use serde::Deserialize;
 use settings::{GitDiffBaseSetting, Settings, SettingsLocation, SettingsStore, WorktreeId};
-use smallvec::SmallVec;
 use smol::future::yield_now;
 use std::{
     cell::RefCell,
-    cmp::Ordering,
     collections::{BTreeSet, HashSet, VecDeque, hash_map::Entry},
     ffi::OsStr,
     future::Future,
@@ -73,7 +69,6 @@ use std::{
     ops::Range,
     path::{Path, PathBuf},
     rc::{Rc, Weak},
-    str::FromStr,
     sync::{
         Arc,
         atomic::{self, AtomicU64},
@@ -94,8 +89,6 @@ use worktree::{
     File, PathChange, PathKey, PathProgress, PathSummary, PathTarget, ProjectEntryId,
     UpdatedGitRepositoriesSet, UpdatedGitRepository, Worktree, WorktreeSettings,
 };
-use zeroize::Zeroize;
-
 pub struct GitStore {
     state: GitStoreState,
     project: Option<WeakEntity<Project>>,
@@ -210,7 +203,6 @@ fn pending_hunks(
 }
 
 struct DiffBaseLoad {
-    buffer_id: BufferId,
     repo_path: RepoPath,
     kind: DiffBaseLoadKind,
 }
@@ -809,18 +801,15 @@ pub enum RepositoryState {
 }
 
 enum PermalinkTarget {
-    Buffer {
-        buffer_id: BufferId,
-        selection: Range<u32>,
-    },
-    File(ProjectPath),
+    Buffer { selection: Range<u32> },
+    File,
 }
 
 impl PermalinkTarget {
     fn selection(&self) -> Option<Range<u32>> {
         match self {
-            Self::Buffer { selection, .. } => Some(selection.clone()),
-            Self::File(_) => None,
+            Self::Buffer { selection } => Some(selection.clone()),
+            Self::File => None,
         }
     }
 }
@@ -907,10 +896,7 @@ impl GitStore {
                                 project_environment,
                                 fs,
                                 ..
-                            } = &this.state
-                            else {
-                                return;
-                            };
+                            } = &this.state;
                             let project_environment = project_environment.downgrade();
                             let fs = fs.clone();
                             let repositories_to_respawn = this
@@ -1963,8 +1949,8 @@ impl GitStore {
             None => buffer.as_rope().clone(),
         };
         let line_ending = buffer.line_ending();
-        let version = version.unwrap_or(buffer.version());
-        let buffer_id = buffer.remote_id();
+        let _version = version.unwrap_or(buffer.version());
+        let _buffer_id = buffer.remote_id();
 
         let repo = repo.downgrade();
         cx.spawn(async move |_, cx| {
@@ -2003,10 +1989,7 @@ impl GitStore {
             return self.build_permalink(
                 repo,
                 repo_path,
-                PermalinkTarget::Buffer {
-                    buffer_id: buffer.read(cx).remote_id(),
-                    selection,
-                },
+                PermalinkTarget::Buffer { selection },
                 cx,
             );
         }
@@ -2022,9 +2005,7 @@ impl GitStore {
         {
             return Task::ready(Err(anyhow!("no permalink available")));
         }
-        let GitStoreState::Local { fs, .. } = &self.state else {
-            return Task::ready(Err(anyhow!("no permalink available")));
-        };
+        let GitStoreState::Local { fs, .. } = &self.state;
         let fs = fs.clone();
         let file_path = file.worktree.read(cx).absolutize(&file.path);
         let provider_registry = GitHostingProviderRegistry::default_global(cx);
@@ -2047,7 +2028,7 @@ impl GitStore {
         self.build_permalink(
             repo,
             repo_path,
-            PermalinkTarget::File(project_path.clone()),
+            PermalinkTarget::File,
             cx,
         )
     }
@@ -3016,19 +2997,6 @@ impl GitStore {
 
 
 
-
-    fn repository_for_request(
-        this: &Entity<Self>,
-        id: RepositoryId,
-        cx: &mut AsyncApp,
-    ) -> Result<Entity<Repository>> {
-        this.read_with(cx, |this, _| {
-            this.repositories
-                .get(&id)
-                .context("missing repository handle")
-                .cloned()
-        })
-    }
 
     pub fn repo_snapshots(&self, cx: &App) -> HashMap<RepositoryId, RepositorySnapshot> {
         self.repositories
@@ -4464,13 +4432,10 @@ impl Repository {
             Some(GitJobKey::ReloadBufferDiffBases),
             None,
             |state, mut cx| async move {
-                let RepositoryState::Local(LocalRepositoryState { backend, .. }) = state else {
-                    log::error!("tried to recompute diffs for a non-local repository");
-                    return Ok(());
-                };
+                let RepositoryState::Local(LocalRepositoryState { backend, .. }) = state;
 
                 let Some(this) = this.upgrade() else {
-                    return Ok(());
+                    return Ok::<(), anyhow::Error>(());
                 };
 
                 let repo_diff_state_updates = this.update(&mut cx, |this, cx| {
@@ -4753,7 +4718,7 @@ impl Repository {
         buffer_store: Entity<BufferStore>,
         cx: &mut Context<Self>,
     ) -> Task<Result<Entity<Buffer>>> {
-        let id = self.id;
+        let _id = self.id;
         if let Some(buffer) = self.commit_message_buffer.clone() {
             return Task::ready(Ok(buffer));
         }
@@ -4817,7 +4782,7 @@ impl Repository {
         cx: &mut Context<Self>,
     ) -> Task<Result<()>> {
         let commit = commit.map(str::to_string);
-        let id = self.id;
+        let _id = self.id;
         let (git_status, description) = match &commit {
             Some(commit) => (
                 pending_op::GitStatus::Reverted,
@@ -4859,7 +4824,7 @@ impl Repository {
         reset_mode: ResetMode,
         cx: &mut Context<Self>,
     ) -> oneshot::Receiver<Result<()>> {
-        let id = self.id;
+        let _id = self.id;
 
         let receiver = self.send_job("reset", None, move |git_repo, _| async move {
             match git_repo {
@@ -4898,7 +4863,7 @@ impl Repository {
 
     async fn show_internal(
         state: RepositoryState,
-        id: RepositoryId,
+        _id: RepositoryId,
         commit: String,
     ) -> Result<CommitDetails> {
         match state {
@@ -4914,7 +4879,7 @@ impl Repository {
         ignore_shallow_boundary: bool,
         cx: &App,
     ) -> Task<Result<CommitDiff>> {
-        let id = self.id;
+        let _id = self.id;
         let repository_state = self.repository_state.clone();
         let object_read_limiter = self.object_read_limiter.clone();
         cx.spawn(async move |cx| {
@@ -4964,7 +4929,7 @@ impl Repository {
         cx: &mut Context<Self>,
     ) {
         let repository_state = self.repository_state.clone();
-        let repository_id = self.id;
+        let _repository_id = self.id;
 
         cx.background_spawn(async move {
             let repo_state = repository_state.await;
@@ -5265,7 +5230,7 @@ impl Repository {
         });
 
         let request_tx_for_handler = request_tx;
-        let repository_id = self.id;
+        let _repository_id = self.id;
         let background_executor = cx.background_executor().clone();
 
         cx.background_spawn(async move {
@@ -5431,7 +5396,7 @@ impl Repository {
         let Some(git_store) = self.git_store.upgrade() else {
             return Task::ready(Ok(()));
         };
-        let id = self.id;
+        let _id = self.id;
         let save_tasks = self.save_buffers(&entries, cx);
         let paths = entries
             .iter()
@@ -5654,7 +5619,7 @@ impl Repository {
         message: Option<String>,
         cx: &mut Context<Self>,
     ) -> Task<anyhow::Result<()>> {
-        let id = self.id;
+        let _id = self.id;
 
         cx.spawn(async move |this, cx| {
             this.update(cx, |this, _| {
@@ -5678,7 +5643,7 @@ impl Repository {
         message: Option<String>,
         cx: &mut Context<Self>,
     ) -> Task<anyhow::Result<()>> {
-        let id = self.id;
+        let _id = self.id;
 
         cx.spawn(async move |this, cx| {
             this.update(cx, |this, _| {
@@ -5702,7 +5667,7 @@ impl Repository {
         index: Option<usize>,
         cx: &mut Context<Self>,
     ) -> Task<anyhow::Result<()>> {
-        let id = self.id;
+        let _id = self.id;
         cx.spawn(async move |this, cx| {
             this.update(cx, |this, _| {
                 this.send_job("stash_pop", None, move |git_repo, _cx| async move {
@@ -5725,7 +5690,7 @@ impl Repository {
         index: Option<usize>,
         cx: &mut Context<Self>,
     ) -> Task<anyhow::Result<()>> {
-        let id = self.id;
+        let _id = self.id;
         cx.spawn(async move |this, cx| {
             this.update(cx, |this, _| {
                 this.send_job("stash_apply", None, move |git_repo, _cx| async move {
@@ -5748,10 +5713,10 @@ impl Repository {
         repo_path: &RepoPath,
         is_dir: bool,
     ) -> oneshot::Receiver<Result<()>> {
-        let id = self.id;
+        let _id = self.id;
         let work_dir = self.snapshot.work_directory_abs_path.clone();
         let path_display = repo_path.as_ref().display(PathStyle::Unix);
-        let path = repo_path.as_unix_str().to_owned();
+        let _path = repo_path.as_unix_str().to_owned();
         let file_path_str = if is_dir {
             format!("{}/", path_display)
         } else {
@@ -5781,10 +5746,10 @@ impl Repository {
         repo_path: &RepoPath,
         is_dir: bool,
     ) -> oneshot::Receiver<Result<()>> {
-        let id = self.id;
+        let _id = self.id;
         let repository_dir = self.snapshot.common_dir_abs_path.clone();
         let path_display = repo_path.as_ref().display(PathStyle::Unix);
-        let path = repo_path.as_unix_str().to_owned();
+        let _path = repo_path.as_unix_str().to_owned();
         let file_path_str = if is_dir {
             format!("{}/", path_display)
         } else {
@@ -5814,7 +5779,7 @@ impl Repository {
         index: Option<usize>,
         cx: &mut Context<Self>,
     ) -> oneshot::Receiver<anyhow::Result<()>> {
-        let id = self.id;
+        let _id = self.id;
         let this = cx.weak_entity();
         self.send_job("stash_drop", None, move |git_repo, mut cx| async move {
             match git_repo {
@@ -5828,7 +5793,7 @@ impl Repository {
                     if result.is_ok()
                         && let Ok(stash_entries) = backend.stash_entries().await
                     {
-                        let snapshot = this.update(&mut cx, |this, cx| {
+                        let _snapshot = this.update(&mut cx, |this, cx| {
                             this.snapshot.stash_entries = stash_entries;
                             cx.emit(RepositoryEvent::StashEntriesChanged);
                             this.snapshot.clone()
@@ -5847,7 +5812,7 @@ impl Repository {
     // TODO: remove together with `proto::RunGitHook` once all supported peers commit without
     // sending it (see the deprecation note on the message in git.proto).
     pub fn run_hook(&mut self, hook: RunHook, _cx: &mut App) -> oneshot::Receiver<Result<()>> {
-        let id = self.id;
+        let _id = self.id;
         self.send_job(
             "run_hook",
             Some(format!("git hook {}", hook.as_str()).into()),
@@ -5871,7 +5836,7 @@ impl Repository {
         askpass: AskPassDelegate,
         _cx: &mut App,
     ) -> oneshot::Receiver<Result<()>> {
-        let id = self.id;
+        let _id = self.id;
 
         self.send_job(
             "commit",
@@ -5903,7 +5868,7 @@ impl Repository {
         let branch_list: Arc<[Branch]> = branches_scan.branches.into();
         let branch = branch_list.iter().find(|branch| branch.is_head).cloned();
         log::info!("head branch after scan is {branch:?}");
-        let snapshot = this.update(cx, |this, cx| {
+        let _snapshot = this.update(cx, |this, cx| {
             let head_changed = branch != this.snapshot.branch;
             let branch_list_changed = *branch_list != *this.snapshot.branch_list;
             let branch_list_error_changed = this.snapshot.branch_list_error != branch_list_error;
@@ -6054,7 +6019,7 @@ impl Repository {
         askpass: Option<AskPassDelegate>,
         cx: &mut Context<Self>,
     ) -> oneshot::Receiver<Result<RemoteCommandOutput>> {
-        let id = self.id;
+        let _id = self.id;
 
 
         let this = cx.weak_entity();
@@ -6090,7 +6055,7 @@ impl Repository {
         askpass: AskPassDelegate,
         cx: &mut Context<Self>,
     ) -> oneshot::Receiver<Result<RemoteCommandOutput>> {
-        let id = self.id;
+        let _id = self.id;
 
         let args = options
             .map(|option| match option {
@@ -6141,7 +6106,7 @@ impl Repository {
         askpass: AskPassDelegate,
         _cx: &mut App,
     ) -> oneshot::Receiver<Result<RemoteCommandOutput>> {
-        let id = self.id;
+        let _id = self.id;
 
         let mut status = "git pull".to_string();
         if rebase {
@@ -6187,7 +6152,7 @@ impl Repository {
         hunk_staging_operation_count: Option<usize>,
         cx: &mut Context<Self>,
     ) -> oneshot::Receiver<anyhow::Result<()>> {
-        let id = self.id;
+        let _id = self.id;
         let this = cx.weak_entity();
         let git_store = self.git_store.clone();
         let abs_path = self.snapshot.repo_path_to_abs_path(&path);
@@ -6257,7 +6222,7 @@ impl Repository {
         remote_name: String,
         remote_url: String,
     ) -> oneshot::Receiver<Result<()>> {
-        let id = self.id;
+        let _id = self.id;
         self.send_job(
             "create_remote",
             Some(format!("git remote add {remote_name} {remote_url}").into()),
@@ -6272,7 +6237,7 @@ impl Repository {
     }
 
     pub fn remove_remote(&mut self, remote_name: String) -> oneshot::Receiver<Result<()>> {
-        let id = self.id;
+        let _id = self.id;
         self.send_job(
             "remove_remote",
             Some(format!("git remove remote {remote_name}").into()),
@@ -6291,7 +6256,7 @@ impl Repository {
         branch_name: Option<String>,
         is_push: bool,
     ) -> oneshot::Receiver<Result<Vec<Remote>>> {
-        let id = self.id;
+        let _id = self.id;
         self.send_job("get_remotes", None, move |repo, _cx| async move {
             match repo {
                 RepositoryState::Local(LocalRepositoryState { backend, .. }) => {
@@ -6315,7 +6280,7 @@ impl Repository {
     }
 
     pub fn remote_urls(&mut self) -> oneshot::Receiver<Result<HashMap<String, String>>> {
-        let id = self.id;
+        let _id = self.id;
         self.send_job("remote_urls", None, move |repo, _cx| async move {
             match repo {
                 RepositoryState::Local(LocalRepositoryState { backend, .. }) => {
@@ -6326,7 +6291,7 @@ impl Repository {
     }
 
     pub fn branches(&mut self) -> oneshot::Receiver<Result<BranchesScanResult>> {
-        let id = self.id;
+        let _id = self.id;
         self.send_job("branches", None, move |repo, _| async move {
             match repo {
                 RepositoryState::Local(LocalRepositoryState { backend, .. }) => {
@@ -6359,7 +6324,7 @@ impl Repository {
     }
 
     pub fn worktrees(&mut self) -> oneshot::Receiver<Result<Vec<GitWorktree>>> {
-        let id = self.id;
+        let _id = self.id;
         self.send_job("worktrees", None, move |repo, _| async move {
             match repo {
                 RepositoryState::Local(LocalRepositoryState { backend, .. }) => {
@@ -6374,7 +6339,7 @@ impl Repository {
         target: CreateWorktreeTarget,
         path: PathBuf,
     ) -> oneshot::Receiver<Result<()>> {
-        let id = self.id;
+        let _id = self.id;
         let job_description = match target.branch_name() {
             Some(branch_name) => format!("git worktree add: {branch_name}"),
             None => "git worktree add (detached)".to_string(),
@@ -6400,7 +6365,7 @@ impl Repository {
         &mut self,
         worktree_path: PathBuf,
     ) -> oneshot::Receiver<Result<Option<SystemTime>>> {
-        let id = self.id;
+        let _id = self.id;
         self.send_job("worktree_created_at", None, move |repo, _cx| async move {
             match repo {
                 RepositoryState::Local(LocalRepositoryState { backend, .. }) => {
@@ -6450,7 +6415,7 @@ impl Repository {
     }
 
     pub fn head_sha(&mut self) -> oneshot::Receiver<Result<Option<String>>> {
-        let id = self.id;
+        let _id = self.id;
         self.send_job("head_sha", None, move |repo, _cx| async move {
             match repo {
                 RepositoryState::Local(LocalRepositoryState { backend, .. }) => {
@@ -6461,7 +6426,7 @@ impl Repository {
     }
 
     fn create_ref(&mut self, ref_name: String, commit: String) -> oneshot::Receiver<Result<()>> {
-        let id = self.id;
+        let _id = self.id;
         let this = self.this.clone();
         self.send_job(
             "create_ref",
@@ -6494,7 +6459,7 @@ impl Repository {
         ref_name: String,
         commit: Option<String>,
     ) -> oneshot::Receiver<Result<()>> {
-        let id = self.id;
+        let _id = self.id;
         self.send_job("edit_ref", None, move |repo, _cx| async move {
             match repo {
                 RepositoryState::Local(LocalRepositoryState { backend, .. }) => match commit {
@@ -6518,7 +6483,7 @@ impl Repository {
     }
 
     pub fn repair_worktrees(&mut self) -> oneshot::Receiver<Result<()>> {
-        let id = self.id;
+        let _id = self.id;
         self.send_job("repair_worktrees", None, move |repo, _cx| async move {
             match repo {
                 RepositoryState::Local(LocalRepositoryState { backend, .. }) => {
@@ -6529,7 +6494,7 @@ impl Repository {
     }
 
     pub fn create_archive_checkpoint(&mut self) -> oneshot::Receiver<Result<(String, String)>> {
-        let id = self.id;
+        let _id = self.id;
         self.send_job(
             "create_archive_checkpoint",
             None,
@@ -6548,7 +6513,7 @@ impl Repository {
         staged_sha: String,
         unstaged_sha: String,
     ) -> oneshot::Receiver<Result<()>> {
-        let id = self.id;
+        let _id = self.id;
         self.send_job(
             "restore_archive_checkpoint",
             None,
@@ -6565,7 +6530,7 @@ impl Repository {
     }
 
     pub fn remove_worktree(&mut self, path: PathBuf, force: bool) -> oneshot::Receiver<Result<()>> {
-        let id = self.id;
+        let _id = self.id;
         let repository_anchor_path: Arc<Path> = self.linked_worktree_anchor_path().into();
         self.send_job(
             "remove_worktree",
@@ -6639,7 +6604,7 @@ impl Repository {
         old_path: PathBuf,
         new_path: PathBuf,
     ) -> oneshot::Receiver<Result<()>> {
-        let id = self.id;
+        let _id = self.id;
         self.send_job(
             "rename_worktree",
             Some(format!("git worktree move: {}", old_path.display()).into()),
@@ -6657,7 +6622,7 @@ impl Repository {
         &mut self,
         include_remote_name: bool,
     ) -> oneshot::Receiver<Result<Option<SharedString>>> {
-        let id = self.id;
+        let _id = self.id;
         self.send_job("default_branch", None, move |repo, _| async move {
             match repo {
                 RepositoryState::Local(LocalRepositoryState { backend, .. }) => {
@@ -6672,7 +6637,7 @@ impl Repository {
         diff_type: DiffTreeType,
         _cx: &App,
     ) -> oneshot::Receiver<Result<TreeDiff>> {
-        let repository_id = self.snapshot.id;
+        let _repository_id = self.snapshot.id;
         self.send_job("diff_tree", None, move |repo, _cx| async move {
             match repo {
                 RepositoryState::Local(LocalRepositoryState { backend, .. }) => {
@@ -6683,7 +6648,7 @@ impl Repository {
     }
 
     pub fn diff(&mut self, diff_type: DiffType, _cx: &App) -> oneshot::Receiver<Result<String>> {
-        let id = self.id;
+        let _id = self.id;
         self.send_job("diff", None, move |repo, _cx| async move {
             match repo {
                 RepositoryState::Local(LocalRepositoryState { backend, .. }) => {
@@ -6698,7 +6663,7 @@ impl Repository {
         branch_name: String,
         base_branch: Option<String>,
     ) -> oneshot::Receiver<Result<()>> {
-        let id = self.id;
+        let _id = self.id;
         let status_msg = if let Some(ref base) = base_branch {
             format!("git switch -c {branch_name} {base}").into()
         } else {
@@ -6718,7 +6683,7 @@ impl Repository {
     }
 
     pub fn change_branch(&mut self, branch_name: String) -> oneshot::Receiver<Result<()>> {
-        let id = self.id;
+        let _id = self.id;
         self.send_job(
             "change_branch",
             Some(format!("git switch {branch_name}").into()),
@@ -6738,7 +6703,7 @@ impl Repository {
         branch_name: String,
         force: bool,
     ) -> oneshot::Receiver<Result<()>> {
-        let id = self.id;
+        let _id = self.id;
         let flag = delete_branch_flag(is_remote, force);
         self.send_job(
             "delete_branch",
@@ -6761,7 +6726,7 @@ impl Repository {
         branch: String,
         new_name: String,
     ) -> oneshot::Receiver<Result<()>> {
-        let id = self.id;
+        let _id = self.id;
         self.send_job(
             "rename_branch",
             Some(format!("git branch -m {branch} {new_name}").into()),
@@ -6776,7 +6741,7 @@ impl Repository {
     }
 
     pub fn check_for_pushed_commits(&mut self) -> oneshot::Receiver<Result<Vec<SharedString>>> {
-        let id = self.id;
+        let _id = self.id;
         self.send_job(
             "check_for_pushed_commits",
             None,
@@ -6830,16 +6795,14 @@ impl Repository {
                 log::debug!("run scheduled git status scan");
 
                 let Some(this) = this.upgrade() else {
-                    return Ok(());
+                    return Ok::<(), anyhow::Error>(());
                 };
-                let RepositoryState::Local(LocalRepositoryState { backend, .. }) = state else {
-                    bail!("not a local repository")
-                };
-                let snapshot = compute_snapshot(this.clone(), backend.clone(), &mut cx).await;
+                let RepositoryState::Local(LocalRepositoryState { backend, .. }) = state;
+                let _snapshot = compute_snapshot(this.clone(), backend.clone(), &mut cx).await;
                 this.update(&mut cx, |this, cx| {
                     this.clear_pending_ops(cx);
                 });
-                Ok(())
+                Ok::<(), anyhow::Error>(())
             },
         );
     }
@@ -6901,13 +6864,12 @@ impl Repository {
 
     fn load_staged_text(
         &mut self,
-        buffer_id: BufferId,
+        _buffer_id: BufferId,
         repo_path: RepoPath,
         cx: &App,
     ) -> Task<Result<Option<String>>> {
         let (result_tx, result_rx) = oneshot::channel();
         self.queue_diff_base_load(DiffBaseLoad {
-            buffer_id,
             repo_path,
             kind: DiffBaseLoadKind::Staged(result_tx),
         });
@@ -6916,13 +6878,12 @@ impl Repository {
 
     fn load_committed_text(
         &mut self,
-        buffer_id: BufferId,
+        _buffer_id: BufferId,
         repo_path: RepoPath,
         cx: &App,
     ) -> Task<Result<DiffBasesChange>> {
         let (result_tx, result_rx) = oneshot::channel();
         self.queue_diff_base_load(DiffBaseLoad {
-            buffer_id,
             repo_path,
             kind: DiffBaseLoadKind::Committed(result_tx),
         });
@@ -6954,7 +6915,7 @@ impl Repository {
     pub fn load_commit_template_text(
         &mut self,
     ) -> oneshot::Receiver<Result<Option<GitCommitTemplate>>> {
-        let repository_id = self.snapshot.id;
+        let _repository_id = self.snapshot.id;
         self.send_job(
             "load_commit_template_text",
             None,
@@ -6974,7 +6935,7 @@ impl Repository {
         revision: Oid,
         cx: &App,
     ) -> Task<Result<(String, git::blame::Blame)>> {
-        let repository_id = self.snapshot.id;
+        let _repository_id = self.snapshot.id;
         let rx = self.send_job("blame_buffer_at_revision", None, {
             let path = path.clone();
             move |state, _| async move {
@@ -7010,7 +6971,7 @@ impl Repository {
     /// Bypasses the serial git job queue: blobs are content-addressed, so this read
     /// doesn't depend on the status snapshot, and a diff issues one per changed file.
     fn load_blob_content(&self, oid: Oid, cx: &App) -> Task<Result<String>> {
-        let repository_id = self.snapshot.id;
+        let _repository_id = self.snapshot.id;
         let repository_state = self.repository_state.clone();
         let object_read_limiter = self.object_read_limiter.clone();
         cx.background_spawn(async move {
@@ -7044,9 +7005,7 @@ impl Repository {
                         mem::take(&mut this.paths_needing_status_update),
                     )
                 })?;
-                let RepositoryState::Local(LocalRepositoryState { backend, .. }) = state else {
-                    bail!("not a local repository")
-                };
+                let RepositoryState::Local(LocalRepositoryState { backend, .. }) = state;
 
                 if changed_paths.is_empty() {
                     return Ok(());

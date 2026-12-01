@@ -1859,7 +1859,7 @@ pub struct CodeActionContents {
     tasks: Option<Rc<ResolvedTasks>>,
     actions: Option<Rc<[AvailableCodeAction]>>,
     debug_scenarios: Vec<DebugScenario>,
-    pub(crate) context: TaskContext,
+    pub(crate) _context: TaskContext,
 }
 
 impl CodeActionContents {
@@ -1873,7 +1873,7 @@ impl CodeActionContents {
             tasks: tasks.map(Rc::new),
             actions,
             debug_scenarios,
-            context,
+            _context: context,
         }
     }
 

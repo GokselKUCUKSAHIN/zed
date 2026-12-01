@@ -1108,7 +1108,7 @@ impl Pane {
                 pane.set_preview_item_id(Some(new_item_id), cx);
             }
 
-            if let Some(text) = new_item.telemetry_event_text(cx) {
+            if let Some(_text) = new_item.telemetry_event_text(cx) {
                 
             }
 
@@ -1348,7 +1348,7 @@ impl Pane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(text) = item.telemetry_event_text(cx) {
+        if let Some(_text) = item.telemetry_event_text(cx) {
             
         }
 

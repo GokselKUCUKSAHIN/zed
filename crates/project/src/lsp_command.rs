@@ -12,25 +12,21 @@ use anyhow::{Context as _, Result};
 use async_trait::async_trait;
 use clock::Global;
 use collections::HashMap;
-use gpui::{App, AsyncApp, Entity, SharedString, Task, TaskExt, prelude::FluentBuilder};
+use gpui::{App, AsyncApp, Entity, SharedString, prelude::FluentBuilder};
 use language::{
     Anchor, Bias, Buffer, BufferSnapshot, CachedLspAdapter, CharKind, CharScopeContext,
-    OffsetRangeExt, PointUtf16, SymbolKind, ToOffset, ToPointUtf16, Transaction, Unclipped,
+    OffsetRangeExt, PointUtf16, ToOffset, ToPointUtf16, Transaction, Unclipped,
     language_settings::{InlayHintKind, LanguageSettings},
     lsp_to_symbol_kind, point_from_lsp, point_to_lsp, range_from_lsp, range_to_lsp,
-    symbol_kind_to_lsp,
 };
 use lsp::{
-    AdapterServerCapabilities, CodeActionKind, CodeActionOptions, CodeDescription,
-    CompletionContext, CompletionListItemDefaultsEditRange, CompletionTriggerKind,
-    DocumentHighlightKind, LanguageServer, LanguageServerId, LinkedEditingRangeServerCapabilities,
+    AdapterServerCapabilities, CodeActionKind, CodeActionOptions,
+    CompletionContext, CompletionListItemDefaultsEditRange, LanguageServer, LanguageServerId, LinkedEditingRangeServerCapabilities,
     OneOf, RenameOptions, ServerCapabilities,
 };
-use serde_json::Value;
 
-use std::{cmp::Reverse, collections::hash_map, ops::Range, path::Path, str::FromStr, sync::Arc};
-use text::{BufferId, LineEnding};
-use util::rel_path::RelPath;
+use std::{cmp::Reverse, collections::hash_map, ops::Range, path::Path, sync::Arc};
+use text::LineEnding;
 use util::{ResultExt as _, debug_panic};
 
 pub use signature_help::SignatureHelp;
@@ -204,7 +200,6 @@ pub(crate) struct GetHover {
 pub(crate) struct GetCompletions {
     pub position: Anchor,
     pub context: CompletionContext,
-    pub server_id: Option<lsp::LanguageServerId>,
 }
 
 #[derive(Clone, Debug)]
@@ -227,9 +222,7 @@ pub(crate) struct InlayHints {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct SemanticTokensFull {
-    pub for_server: Option<LanguageServerId>,
-}
+pub(crate) struct SemanticTokensFull;
 
 #[derive(Debug, Clone)]
 pub(crate) struct SemanticTokensDelta {

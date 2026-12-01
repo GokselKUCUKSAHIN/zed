@@ -191,12 +191,12 @@ impl Workspace {
 
     pub fn start_debug_session(
         &mut self,
-        scenario: DebugScenario,
-        task_context: SharedTaskContext,
-        active_buffer: Option<Entity<Buffer>>,
-        worktree_id: Option<WorktreeId>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
+        _scenario: DebugScenario,
+        _task_context: SharedTaskContext,
+        _active_buffer: Option<Entity<Buffer>>,
+        _worktree_id: Option<WorktreeId>,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
     ) {
     }
 

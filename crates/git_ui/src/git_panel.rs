@@ -28,12 +28,11 @@ use db::kvp::KeyValueStore;
 use editor::{Editor, EditorElement, EditorMode, MultiBuffer, MultiBufferOffset, SizingBehavior};
 use editor::{EditorStyle, RewrapOptions};
 use file_icons::FileIcons;
-use futures::StreamExt as _;
 use futures::channel::oneshot::Canceled;
 use git::Oid;
 use git::commit::ParsedCommitMessage;
 use git::repository::{
-    Branch, CommitData, CommitDetails, CommitOptions, CommitSummary, DiffType, FetchOptions,
+    Branch, CommitData, CommitDetails, CommitOptions, CommitSummary, FetchOptions,
     GitCommitTemplate, GitCommitter, InitialGraphCommitData, LogOrder, LogSource, PushOptions,
     Remote, RemoteCommandOutput, ResetMode, Upstream, UpstreamTracking, UpstreamTrackingStatus,
     get_git_committer,
@@ -50,9 +49,9 @@ use git::{
     ToggleFillCommitEditor, TrashUntrackedFiles, UnstageAll, ViewFile, parse_git_remote_url,
 };
 use gpui::{
-    AbsoluteLength, Action, Anchor, AnyElement, AsyncApp, AsyncWindowContext, ClickEvent,
+    AbsoluteLength, Action, Anchor, AnyElement, AsyncWindowContext, ClickEvent,
     ClipboardItem, DismissEvent, Empty, Entity, EventEmitter, FocusHandle, Focusable, KeyContext,
-    MouseButton, MouseDownEvent, Pixels, Point, PromptLevel, ReadGlobal, ScrollStrategy,
+    MouseButton, MouseDownEvent, Pixels, Point, PromptLevel, ScrollStrategy,
     Subscription, Task, TaskExt, TextStyle, UniformListScrollHandle, WeakEntity, actions, anchored,
     deferred, uniform_list,
 };
@@ -92,11 +91,11 @@ use time::OffsetDateTime;
 use ui::{
     ButtonLike, Checkbox, Chip, ContextMenu, ContextMenuEntry, Divider, DocumentationSide,
     ElevationIndex, IndentGuideColors, KeyBinding, PopoverMenu, PopoverMenuHandle,
-    ProjectEmptyState, ScrollAxes, Scrollbars, SplitButton, Tab, TintColor, Tooltip, WithScrollbar,
+    ProjectEmptyState, ScrollAxes, Scrollbars, SplitButton, Tab, Tooltip, WithScrollbar,
     prelude::*,
 };
 use util::paths::PathStyle;
-use util::{ResultExt, TryFutureExt, markdown::MarkdownInlineCode, maybe, rel_path::RelPath};
+use util::{ResultExt, TryFutureExt, markdown::MarkdownInlineCode, maybe};
 use workspace::SERIALIZATION_THROTTLE_TIME;
 use workspace::{
     DraggedSelection, Item, ModalView, SelectedEntry, Workspace,
@@ -111,7 +110,6 @@ use zed_actions::{
 
 const GIT_PANEL_KEY: &str = "GitPanel";
 const UPDATE_DEBOUNCE: Duration = Duration::from_millis(50);
-const RECENT_COMMIT_COUNT: usize = 3;
 // TODO: We should revise this part. It seems the indentation width is not aligned with the one in project panel
 const TREE_INDENT: f32 = 16.0;
 const MAX_HISTORY_TAG_CHIPS: usize = 3;
@@ -2319,21 +2317,28 @@ impl GitPanel {
         let mut dispatch_context = KeyContext::new_with_defaults(cx.platform_info().os);
         dispatch_context.add("GitPanel");
 
-        if self.commit_editor.read(cx).is_focused(window) {
+        if self
+            .commit_editor
+            .focus_handle(cx)
+            .contains_focused(window, cx)
+        {
             dispatch_context.add("CommitEditor");
-        } else if self.focus_handle.contains_focused(window, cx) || self.context_menu.is_some() {
-            // Preserve the panel's list context while a context menu is open.
-            // Its focus handle may not appear as a descendant of the panel
-            // until the next frame, so `FocusHandle::contains_focused` would
-            // return `false`.
-            dispatch_context.add("menu");
-            match self.active_tab {
-                GitPanelTab::Changes => dispatch_context.add("ChangesList"),
-                GitPanelTab::History => dispatch_context.add("HistoryList"),
-            }
         }
 
         dispatch_context
+    }
+
+    /// List navigation keybindings (`ChangesList` / `HistoryList`) apply only
+    /// under the changes or history list, not the commit message editor footer.
+    fn list_key_context(&self, cx: &Context<Self>) -> KeyContext {
+        let mut key_context = KeyContext::new_with_defaults(cx.platform_info().os);
+        key_context.add("GitPanel");
+        key_context.add("menu");
+        match self.active_tab {
+            GitPanelTab::Changes => key_context.add("ChangesList"),
+            GitPanelTab::History => key_context.add("HistoryList"),
+        }
+        key_context
     }
 
     fn close_panel(&mut self, _: &Close, _window: &mut Window, cx: &mut Context<Self>) {
@@ -4574,71 +4579,7 @@ impl GitPanel {
         compressed
     }
 
-    async fn load_project_rules(
-        _project: &Entity<Project>,
-        _repo_work_dir: &Arc<Path>,
-        _cx: &mut AsyncApp,
-    ) -> Option<String> {
-        None
-    }
 
-    fn build_commit_message_prompt(
-        prompt: &str,
-        user_agents_md: Option<&str>,
-        rules_content: Option<&str>,
-        instructions: Option<&str>,
-        recent_commit_messages: &[String],
-        subject: &str,
-        diff_text: &str,
-    ) -> String {
-        let user_agents_md_section = match user_agents_md {
-            Some(user_agents_md) => format!(
-                "\n\nThe user has provided the following rules that you should follow when writing the commit message. Project-specific rules may override these instructions when they conflict:\n\
-                <rules>\n{user_agents_md}\n</rules>\n"
-            ),
-            None => String::new(),
-        };
-
-        let rules_section = match rules_content {
-            Some(rules) => format!(
-                "\n\nThe user has provided the following rules specific to this project that you should follow when writing the commit message:\n\
-                <project_rules>\n{rules}\n</project_rules>\n"
-            ),
-            None => String::new(),
-        };
-
-        let instructions_section = match instructions {
-            Some(instructions) if !instructions.trim().is_empty() => format!(
-                "\n\nThe user has provided the following instructions for writing commit messages that you should follow:\n\
-                <commit_message_instructions>\n{instructions}\n</commit_message_instructions>\n"
-            ),
-            _ => String::new(),
-        };
-
-        let recent_commit_messages_section = if recent_commit_messages.is_empty() {
-            String::new()
-        } else {
-            let recent_commit_messages = recent_commit_messages
-                .iter()
-                .enumerate()
-                .map(|(index, message)| format!("Commit {}:\n{}", index + 1, message.trim()))
-                .join("\n\n---\n\n");
-            format!(
-                "\n\nUse the following recent commit messages only as style examples. Keep the generated message consistent with them:\n\
-                <recent_commit_messages>\n{recent_commit_messages}\n</recent_commit_messages>\n"
-            )
-        };
-
-        let subject_section = if subject.trim().is_empty() {
-            String::new()
-        } else {
-            format!("\nHere is the user's subject line:\n{subject}")
-        };
-
-        format!(
-            "{prompt}{user_agents_md_section}{rules_section}{instructions_section}{recent_commit_messages_section}{subject_section}\nHere are the changes in this commit:\n{diff_text}"
-        )
-    }
 
     /// Generates a commit message using an LLM.
     fn get_fetch_options(
@@ -6368,16 +6309,6 @@ impl GitPanel {
             .detach_and_log_err(cx);
     }
 
-    fn show_commit_message_error<E>(weak_this: &WeakEntity<Self>, err: &E, cx: &mut AsyncApp)
-    where
-        E: std::fmt::Debug + std::fmt::Display,
-    {
-        if let Ok(Some(workspace)) = weak_this.update(cx, |this, _cx| this.workspace.upgrade()) {
-            workspace.update(cx, |workspace, cx| {
-                workspace.show_error(format!("Failed to generate commit message: {err}"), cx);
-            });
-        }
-    }
 
     fn show_remote_output(
         &mut self,
@@ -7108,6 +7039,7 @@ impl GitPanel {
                         .child(
                             h_flex()
                                 .size_full()
+                                .key_context("CommitEditor")
                                 .child(
                                     div()
                                         .pt_2()
@@ -7115,12 +7047,6 @@ impl GitPanel {
                                         .h_full()
                                         .flex_grow_1()
                                         .cursor_text()
-                                        .on_action(|&zed_actions::editor::MoveUp, _, cx| {
-                                            cx.stop_propagation();
-                                        })
-                                        .on_action(|&zed_actions::editor::MoveDown, _, cx| {
-                                            cx.stop_propagation();
-                                        })
                                         .child(EditorElement::new(
                                             &self.commit_editor,
                                             panel_editor_style,
@@ -7443,7 +7369,12 @@ impl GitPanel {
     }
 
     fn render_history_tab(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        v_flex().flex_1().size_full().overflow_hidden().map(|this| {
+        v_flex()
+            .flex_1()
+            .size_full()
+            .overflow_hidden()
+            .key_context(self.list_key_context(cx))
+            .map(|this| {
             let has_repo = self.active_repository.is_some();
             match &self.commit_history {
                 _ if !has_repo => {
@@ -8300,6 +8231,7 @@ impl GitPanel {
             .size_full()
             .overflow_hidden()
             .relative()
+            .key_context(self.list_key_context(cx))
             .child(
                 h_flex()
                     .flex_1()
@@ -14942,8 +14874,8 @@ mod tests {
         });
         cx.simulate_resize(gpui::size(px(800.), px(600.)));
 
-        panel.update_in(cx, |panel, window, cx| {
-            let context = panel.dispatch_context(window, cx);
+        panel.update_in(cx, |panel, _window, cx| {
+            let context = panel.list_key_context(cx);
             assert!(
                 context.contains("GitPanel"),
                 "should always have GitPanel context"
@@ -14960,16 +14892,12 @@ mod tests {
                 !context.contains("HistoryList"),
                 "should not have HistoryList context when changes list is focused"
             );
-            assert!(
-                !context.contains("CommitEditor"),
-                "should not have CommitEditor context when changes list is focused"
-            );
         });
 
         // Case 3: Switch to the History tab and verify its list context.
-        panel.update_in(cx, |panel, window, cx| {
+        panel.update_in(cx, |panel, _window, cx| {
             panel.active_tab = GitPanelTab::History;
-            let context = panel.dispatch_context(window, cx);
+            let context = panel.list_key_context(cx);
             assert!(
                 context.contains("menu"),
                 "should have menu context when history list is focused"

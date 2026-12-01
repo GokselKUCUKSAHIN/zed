@@ -2,7 +2,6 @@ use aho_corasick::{AhoCorasick, AhoCorasickBuilder};
 use anyhow::{Ok, Result};
 use fancy_regex::{Captures, Expander, Regex, RegexBuilder};
 use gpui::Entity;
-use itertools::Itertools as _;
 use language::{Buffer, BufferSnapshot, CharKind};
 use smol::future::yield_now;
 use std::{
@@ -14,7 +13,7 @@ use std::{
 };
 use text::Anchor;
 use util::{
-    paths::{PathMatcher, PathStyle},
+    paths::PathMatcher,
     rel_path::RelPath,
 };
 

@@ -1,7 +1,6 @@
 use anyhow::Context as _;
 use gpui::{App, Context, Entity, TaskExt, Window};
 use language::Language;
-use project::lsp_store::lsp_ext_command::SwitchSourceHeaderResult;
 use url::Url;
 use util::paths::{PathStyle, UrlExt as _};
 use workspace::{OpenOptions, OpenVisible};

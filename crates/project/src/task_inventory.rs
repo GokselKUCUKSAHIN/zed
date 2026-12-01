@@ -349,9 +349,9 @@ impl Inventory {
     pub fn list_debug_scenarios(
         &self,
         task_contexts: &TaskContexts,
-        lsp_tasks: Vec<(TaskSourceKind, task::ResolvedTask)>,
-        current_resolved_tasks: Vec<(TaskSourceKind, task::ResolvedTask)>,
-        add_current_language_tasks: bool,
+        _lsp_tasks: Vec<(TaskSourceKind, task::ResolvedTask)>,
+        _current_resolved_tasks: Vec<(TaskSourceKind, task::ResolvedTask)>,
+        _add_current_language_tasks: bool,
         cx: &mut App,
     ) -> Task<(
         Vec<(DebugScenario, DebugScenarioContext)>,
